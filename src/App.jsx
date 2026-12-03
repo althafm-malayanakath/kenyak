@@ -699,6 +699,12 @@ export default function App() {
         onClose={() => setSelectedProduct(null)}
         onAddToCart={handleAddToCart}
         onSelectProduct={setSelectedProduct}
+        onViewAll={() => {
+          setSelectedProduct(null);
+          setSelectedCategory('all');
+          setSearchTerm('');
+          setTimeout(() => scrollToSection('shop-section'), 80);
+        }}
       />
 
       {/* Admin Portal Dashboard Panel */}

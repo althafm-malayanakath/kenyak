@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Star, Plus, Minus, ShoppingBag, Check, Sun, Moon, ZoomIn, ZoomOut, ArrowRight } from 'lucide-react';
 
-export default function ProductDetailModal({ product, allProducts = [], onClose, onAddToCart, onSelectProduct }) {
+export default function ProductDetailModal({ product, allProducts = [], onClose, onAddToCart, onSelectProduct, onViewAll }) {
   const [quantity, setQuantity] = useState(1);
   const [surfaceTheme, setSurfaceTheme] = useState('light'); // 'light' | 'dark'
   const [isZoomed, setIsZoomed] = useState(false);
@@ -302,6 +302,19 @@ export default function ProductDetailModal({ product, allProducts = [], onClose,
                   );
                 })}
               </div>
+
+              {onViewAll && (
+                <div className="detail-view-all-wrap">
+                  <button
+                    type="button"
+                    onClick={onViewAll}
+                    className="btn-bw-secondary detail-view-all-btn"
+                  >
+                    <span>View All Stickers ({allProducts.length})</span>
+                    <ArrowRight size={15} />
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
