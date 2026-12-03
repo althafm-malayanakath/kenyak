@@ -1,7 +1,7 @@
 import React from 'react';
 import { Star, Plus, Crown } from 'lucide-react';
 
-export default function ProductCard({ product, onAddToCart, onPlaygroundAdd, rank }) {
+export default function ProductCard({ product, onAddToCart, onPlaygroundAdd, onSelectProduct, rank }) {
   const handleMouseMove = (e) => {
     const card = e.currentTarget;
     const box = card.getBoundingClientRect();
@@ -26,7 +26,16 @@ export default function ProductCard({ product, onAddToCart, onPlaygroundAdd, ran
     <div
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
+      onClick={() => onSelectProduct && onSelectProduct(product)}
       className="product-card"
+      role={onSelectProduct ? 'button' : undefined}
+      tabIndex={onSelectProduct ? 0 : undefined}
+      onKeyDown={(e) => {
+        if (onSelectProduct && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          onSelectProduct(product);
+        }
+      }}
     >
       {/* Product Image Panel */}
       <div className="card-image-wrapper">
@@ -104,7 +113,10 @@ export default function ProductCard({ product, onAddToCart, onPlaygroundAdd, ran
             </div>
 
             <button
-              onClick={() => onAddToCart(product)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onAddToCart(product);
+              }}
               className="card-add-btn"
               title="Add to Cart"
             >

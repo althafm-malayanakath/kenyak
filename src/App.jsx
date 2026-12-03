@@ -5,6 +5,7 @@ import ProductCard from './components/ProductCard';
 import CartDrawer from './components/CartDrawer';
 import StickerPlayground from './components/StickerPlayground';
 import CheckoutModal from './components/CheckoutModal';
+import ProductDetailModal from './components/ProductDetailModal';
 import Logo from './components/Logo';
 import AdminPortal from './components/AdminPortal';
 import { db, isFirebaseConfigured } from './firebase';
@@ -30,6 +31,7 @@ export default function App() {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState(null);
   const [lastFooterClick, setLastFooterClick] = useState(0);
   const [clickCount, setClickCount] = useState(0);
 
@@ -333,15 +335,15 @@ export default function App() {
   }, []);
 
   // Cart operations
-  const handleAddToCart = (product) => {
+  const handleAddToCart = (product, quantityToAdd = 1) => {
     setCart((prevCart) => {
       const existingItem = prevCart.find((item) => item.id === product.id);
       if (existingItem) {
         return prevCart.map((item) =>
-          item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
+          item.id === product.id ? { ...item, quantity: item.quantity + quantityToAdd } : item
         );
       }
-      return [...prevCart, { ...product, quantity: 1 }];
+      return [...prevCart, { ...product, quantity: quantityToAdd }];
     });
     // Open cart drawer on successful add for immediate feedback
     setIsCartOpen(true);
@@ -468,6 +470,7 @@ export default function App() {
                 key={`hot-${product.id}`}
                 product={product}
                 onAddToCart={handleAddToCart}
+                onSelectProduct={setSelectedProduct}
               />
             ))}
           </div>
@@ -601,6 +604,7 @@ export default function App() {
                   product={product}
                   rank={index + 1}
                   onAddToCart={handleAddToCart}
+                  onSelectProduct={setSelectedProduct}
                 />
               ))}
             </div>
@@ -653,6 +657,7 @@ export default function App() {
                   key={product.id}
                   product={product}
                   onAddToCart={handleAddToCart}
+                  onSelectProduct={setSelectedProduct}
                 />
               ))}
             </div>
@@ -685,6 +690,15 @@ export default function App() {
         cart={cart}
         onClearCart={handleClearCart}
         freeShippingThreshold={siteSettings.freeShippingThreshold}
+      />
+
+      {/* Quick-View Sticker Detail Modal */}
+      <ProductDetailModal
+        product={selectedProduct}
+        allProducts={products}
+        onClose={() => setSelectedProduct(null)}
+        onAddToCart={handleAddToCart}
+        onSelectProduct={setSelectedProduct}
       />
 
       {/* Admin Portal Dashboard Panel */}
