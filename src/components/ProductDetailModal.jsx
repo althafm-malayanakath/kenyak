@@ -64,7 +64,23 @@ export default function ProductDetailModal({ product, allProducts = [], onClose,
         className="product-detail-modal"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Close Button */}
+        {/* Mobile Top Bar (Clean non-overlapping header on small screens) */}
+        <div className="detail-mobile-topbar">
+          <span className="detail-mobile-grabber" aria-hidden="true"></span>
+          <span className="detail-mobile-topbar-label">
+            {(product.category || 'sticker').toUpperCase()} PREVIEW
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="detail-mobile-close-btn"
+            aria-label="Close preview"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* Desktop Floating Close Button */}
         <button
           type="button"
           onClick={onClose}
@@ -111,15 +127,17 @@ export default function ProductDetailModal({ product, allProducts = [], onClose,
                 </button>
               </div>
 
-              {/* Badges inside stage */}
-              <div className="stage-badges">
-                {product.badge && (
-                  <span className="badge badge-yellow">{product.badge}</span>
-                )}
-                {discountPercent > 0 && (
-                  <span className="badge badge-discount">{discountPercent}% OFF</span>
-                )}
-              </div>
+              {/* Badges row in clean flow below controls */}
+              {(product.badge || discountPercent > 0) && (
+                <div className="stage-badges">
+                  {product.badge && (
+                    <span className="badge badge-yellow">{product.badge}</span>
+                  )}
+                  {discountPercent > 0 && (
+                    <span className="badge badge-discount">{discountPercent}% OFF</span>
+                  )}
+                </div>
+              )}
 
               {/* Sticker Image */}
               <div
@@ -135,7 +153,7 @@ export default function ProductDetailModal({ product, allProducts = [], onClose,
               </div>
 
               <span className="stage-surface-caption">
-                Previewing on {surfaceTheme === 'dark' ? 'Matte Black' : 'Clean White'} surface • Tap image to {isZoomed ? 'reset' : 'zoom'}
+                {surfaceTheme === 'dark' ? 'Matte Black' : 'Clean White'} preview • Tap image to {isZoomed ? 'reset' : 'zoom'}
               </span>
             </div>
 
@@ -155,7 +173,7 @@ export default function ProductDetailModal({ product, allProducts = [], onClose,
                       />
                     ))}
                   </div>
-                  <span>{product.rating || 4.9} ({product.reviewCount || 120} reviews)</span>
+                  <span>{product.rating || 4.9} ({product.reviewCount || 120})</span>
                 </div>
               </div>
 
@@ -223,31 +241,66 @@ export default function ProductDetailModal({ product, allProducts = [], onClose,
             </div>
           </div>
 
-          {/* Related Stickers Row */}
+          {/* Option 1: Similar Drops Mini Product Cards Grid (2 Col Mobile / 4 Col Desktop) */}
           {relatedProducts.length > 0 && (
             <div className="detail-related-section">
               <div className="detail-related-header">
                 <h3>Similar Drops</h3>
-                <span>Tap any sticker to preview <ArrowRight size={13} /></span>
+                <span>Tap card to preview <ArrowRight size={13} /></span>
               </div>
 
               <div className="detail-related-grid">
-                {relatedProducts.map((rel) => (
-                  <button
-                    key={rel.id}
-                    type="button"
-                    onClick={() => onSelectProduct(rel)}
-                    className="detail-related-card"
-                  >
-                    <div className="detail-related-thumb">
-                      <img src={rel.image} alt={rel.name} loading="lazy" />
+                {relatedProducts.map((rel) => {
+                  const relDiscount = rel.compareAtPrice > rel.price
+                    ? Math.round(((rel.compareAtPrice - rel.price) / rel.compareAtPrice) * 100)
+                    : 0;
+                  return (
+                    <div
+                      key={rel.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => onSelectProduct(rel)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectProduct(rel);
+                        }
+                      }}
+                      className="detail-related-card"
+                    >
+                      <div className="detail-related-thumb">
+                        <img src={rel.image} alt={rel.name} loading="lazy" />
+                        {relDiscount > 0 && (
+                          <span className="detail-related-discount">{relDiscount}% OFF</span>
+                        )}
+                      </div>
+
+                      <div className="detail-related-body">
+                        <span className="detail-related-name">{rel.name}</span>
+                        <div className="detail-related-footer">
+                          <div className="detail-related-prices">
+                            <span className="detail-related-price">₹{rel.price}</span>
+                            {rel.compareAtPrice > rel.price && (
+                              <span className="detail-related-compare">₹{rel.compareAtPrice}</span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            className="detail-related-quick-add"
+                            title={`Add ${rel.name} to Bag`}
+                            aria-label={`Add ${rel.name} to Bag`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onAddToCart(rel, 1);
+                            }}
+                          >
+                            <Plus size={14} strokeWidth={3} />
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                    <div className="detail-related-meta">
-                      <span className="detail-related-name">{rel.name}</span>
-                      <span className="detail-related-price">₹{rel.price}</span>
-                    </div>
-                  </button>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
