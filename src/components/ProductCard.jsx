@@ -50,7 +50,7 @@ export default function ProductCard({ product, onAddToCart, onPlaygroundAdd, ran
             </span>
           )}
           {discountPercent > 0 && (
-            <span className="badge" style={{ backgroundColor: '#dc2626', color: 'white' }}>
+            <span className="badge badge-discount">
               {discountPercent}% OFF
             </span>
           )}

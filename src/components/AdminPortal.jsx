@@ -1240,7 +1240,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                                 <div className="admin-order-info-line">
                                   <MapPin size={13} style={{ color: 'var(--neon-purple)', flexShrink: 0 }} />
                                   <span>
-                                    {order.shipping?.address}, {order.shipping?.city} - {order.shipping?.pincode} ({order.shipping?.state})
+                                    {order.shipping?.address}, {order.shipping?.city} - {order.shipping?.pincode}{order.shipping?.state ? ` (${order.shipping.state})` : ''}
                                   </span>
                                 </div>
                                 <div className="admin-order-info-line" style={{ marginTop: '4px' }}>

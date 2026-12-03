@@ -151,42 +151,42 @@ export default function App() {
     { id: 'bumper', label: 'Reflective Bumper' }
   ];
 
-  // Curated category Story Orbs (Clean & Professional Aesthetic)
+  // Curated category Story Orbs (Clean & Professional Monochrome Aesthetic)
   const categoryCards = [
     {
       id: 'all',
       title: 'All Designs',
-      accentColor: 'var(--neon-yellow)',
+      accentColor: '#000000',
       previewImage: '/stickers/WhatsApp Image 2026-07-13 at 3.25.11 PM (1).jpeg'
     },
     {
       id: 'tech',
       title: 'Tech & Dev',
-      accentColor: '#38bdf8',
+      accentColor: '#000000',
       previewImage: products.find(p => p.category === 'tech')?.image || '/stickers/WhatsApp Image 2026-07-13 at 3.27.41 PM.jpeg'
     },
     {
       id: 'anime',
       title: 'Anime & Waifu',
-      accentColor: '#c084fc',
+      accentColor: '#000000',
       previewImage: products.find(p => p.category === 'anime')?.image || '/stickers/WhatsApp Image 2026-07-13 at 3.25.11 PM.jpeg'
     },
     {
       id: 'meme',
       title: 'Pop Memes',
-      accentColor: '#facc15',
+      accentColor: '#000000',
       previewImage: products.find(p => p.category === 'meme')?.image || '/stickers/WhatsApp Image 2026-07-13 at 3.28.24 PM.jpeg'
     },
     {
       id: 'skins',
       title: 'Laptop Skins',
-      accentColor: '#34d399',
+      accentColor: '#000000',
       previewImage: products.find(p => p.category === 'skins')?.image || '/stickers/WhatsApp Image 2026-07-13 at 3.28.32 PM.jpeg'
     },
     {
       id: 'bumper',
       title: 'Reflective Decals',
-      accentColor: '#fb7185',
+      accentColor: '#000000',
       previewImage: products.find(p => p.category === 'bumper')?.image || '/stickers/WhatsApp Image 2026-07-13 at 3.28.44 PM.jpeg'
     }
   ];
@@ -678,15 +678,13 @@ export default function App() {
         }}
       />
 
-      {/* Multi-step Checkout Modal */}
+      {/* Express WhatsApp Checkout Modal */}
       <CheckoutModal
         isOpen={isCheckoutOpen}
         onClose={() => setIsCheckoutOpen(false)}
         cart={cart}
         onClearCart={handleClearCart}
-        contactEmail={siteSettings.contactEmail}
-        contactPhone={siteSettings.contactPhone}
-        contactAddress={siteSettings.contactAddress}
+        freeShippingThreshold={siteSettings.freeShippingThreshold}
       />
 
       {/* Admin Portal Dashboard Panel */}
