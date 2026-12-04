@@ -1,14 +1,26 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  X, Lock, Unlock, LogOut, Plus, Edit2, Trash2, Copy, Save, 
-  Upload, Search, Filter, Database, CloudLightning, Package, 
-  ShoppingCart, Layers, Settings, Check, AlertCircle, Eye, 
-  Download, RefreshCw, Star, Flame, Crown, ChevronDown, Sparkles,
-  Phone, Mail, MapPin, Truck, ExternalLink
+import {
+  X, Lock, Unlock, LogOut, Plus, Edit2, Trash2, Copy, Save,
+  Upload, Search, Database, CloudLightning, Package,
+  ShoppingCart, Layers, Settings, Check, AlertCircle,
+  Download, RefreshCw, Flame, Crown, Film, Image as ImageIcon,
+  Phone, MapPin, Truck, Sliders, HardDrive, IndianRupee
 } from 'lucide-react';
 import { db, isFirebaseConfigured } from '../firebase';
-import { collection, doc, setDoc, updateDoc, deleteDoc, getDocs, writeBatch } from 'firebase/firestore';
+import { collection, doc, setDoc, updateDoc, deleteDoc, getDocs, onSnapshot, writeBatch } from 'firebase/firestore';
 import { PRODUCTS } from '../data/products';
+import { uploadMediaAsset, checkR2Status } from '../utils/r2Upload';
+
+const STOCK_HERO_VIDEOS = [
+  {
+    label: 'Hero Drop Clip #1 (Default)',
+    url: '/vedios/WhatsApp Video 2026-07-13 at 9.11.02 PM.mp4'
+  },
+  {
+    label: 'Hero Drop Clip #2',
+    url: '/vedios/WhatsApp Video 2026-07-13 at 9.11.03 PM.mp4'
+  }
+];
 
 export default function AdminPortal({ isOpen, onClose, localProducts, setLocalProducts, siteSettings, setSiteSettings }) {
   // Session Authentication
@@ -17,24 +29,24 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
     return sessionStorage.getItem('kenyak_admin_auth') === 'true';
   });
   const [errorMsg, setErrorMsg] = useState('');
-  
-  // Navigation Tabs: 'products' | 'orders' | 'sections' | 'copy' | 'cloud'
+
+  // Navigation Tabs: 'products' | 'orders' | 'hero' | 'sections' | 'pricing' | 'cloud'
   const [activeTab, setActiveTab] = useState('products');
-  
+
   // Toast notifications
   const [toast, setToast] = useState(null);
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
-    setTimeout(() => setToast(null), 3000);
+    setTimeout(() => setToast(null), 3500);
   };
 
   // Product Catalog Filter & Search States
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all', 'bestseller', 'hot'
-  
+
   // Product Add / Edit States
-  const [editingProduct, setEditingProduct] = useState(null); // null = list view, object = editing
+  const [editingProduct, setEditingProduct] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [productForm, setProductForm] = useState({
@@ -53,12 +65,23 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
     featuresText: '100% Waterproof Vinyl\nScratch & UV Resistant\nResidue-free removal'
   });
 
-  // Orders State
+  // Orders State & Search
   const [orders, setOrders] = useState(() => {
     const saved = localStorage.getItem('kenyak_orders');
     return saved ? JSON.parse(saved) : [];
   });
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+  const [orderSearch, setOrderSearch] = useState('');
+
+  // Hero Media Form State
+  const [heroForm, setHeroForm] = useState({
+    heroMediaType: 'video',
+    heroVideoUrl: STOCK_HERO_VIDEOS[0].url,
+    heroImageUrl: '',
+    heroOverlayOpacity: 0.15
+  });
+  const [heroUploading, setHeroUploading] = useState(false);
+  const [heroUploadProgress, setHeroUploadProgress] = useState(0);
 
   // Copy & Storefront Settings Form
   const [settingsForm, setSettingsForm] = useState({
@@ -79,17 +102,27 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
     categoriesSectionSubtitle: ''
   });
 
-  // Sync Logs
+  // Cloud & R2 Diagnostics State
+  const [r2Status, setR2Status] = useState({ checked: false, configured: false, missing: [], bucket: null, publicUrl: null });
+  const [firestoreCheck, setFirestoreCheck] = useState({ ok: isFirebaseConfigured, message: isFirebaseConfigured ? 'Connected' : 'Not configured' });
   const [syncLogs, setSyncLogs] = useState([]);
+
   const fileInputRef = useRef(null);
+  const heroFileInputRef = useRef(null);
   const jsonImportRef = useRef(null);
 
   // Available stock sticker images
   const stickerImages = Array.from(new Set(PRODUCTS.map(p => p.image.replace('/stickers/', ''))));
 
-  // Sync state on open
+  // Sync forms when modal opens or siteSettings update
   useEffect(() => {
     if (isOpen) {
+      setHeroForm({
+        heroMediaType: siteSettings.heroMediaType || 'video',
+        heroVideoUrl: siteSettings.heroVideoUrl || STOCK_HERO_VIDEOS[0].url,
+        heroImageUrl: siteSettings.heroImageUrl || '',
+        heroOverlayOpacity: siteSettings.heroOverlayOpacity ?? 0.15
+      });
       setSettingsForm({
         heroTitle: siteSettings.heroTitle || '',
         heroSubtitle: siteSettings.heroSubtitle || '',
@@ -107,40 +140,65 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
         categoriesSectionTitle: siteSettings.categoriesSectionTitle || 'Explore Collections',
         categoriesSectionSubtitle: siteSettings.categoriesSectionSubtitle || 'Tap a universe to explore handpicked decals engineered for your laptops, bottles & rigs.'
       });
-      loadOrders();
+      runDiagnostics();
     }
   }, [isOpen, siteSettings]);
 
-  // Listen for real-time order events
+  // Real-time Orders sync from Firestore + LocalStorage merge
   useEffect(() => {
-    const handleNewOrder = () => loadOrders();
-    window.addEventListener('kenyak_order_placed', handleNewOrder);
-    return () => window.removeEventListener('kenyak_order_placed', handleNewOrder);
-  }, []);
+    if (!isOpen || !isAuthorized) return;
 
-  const loadOrders = async () => {
-    try {
-      const local = JSON.parse(localStorage.getItem('kenyak_orders') || '[]');
-      if (isFirebaseConfigured && db) {
-        try {
-          const snap = await getDocs(collection(db, 'orders'));
-          const cloudOrders = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-          if (cloudOrders.length > 0) {
-            // Merge unique orders
-            const map = new Map();
-            [...cloudOrders, ...local].forEach(o => map.set(o.id, o));
-            const merged = Array.from(map.values()).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-            setOrders(merged);
-            localStorage.setItem('kenyak_orders', JSON.stringify(merged));
-            return;
-          }
-        } catch (fbErr) {
-          console.warn("Firestore orders read warning:", fbErr);
-        }
-      }
+    const local = JSON.parse(localStorage.getItem('kenyak_orders') || '[]');
+    if (!isFirebaseConfigured || !db) {
       setOrders(local);
-    } catch (e) {
-      console.error("Error reading orders:", e);
+      return;
+    }
+
+    const unsubscribeOrders = onSnapshot(
+      collection(db, 'orders'),
+      (snap) => {
+        const cloudOrders = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        const currentLocal = JSON.parse(localStorage.getItem('kenyak_orders') || '[]');
+        const map = new Map();
+        currentLocal.forEach(o => map.set(o.id, o));
+        cloudOrders.forEach(o => map.set(o.id, o));
+        const merged = Array.from(map.values()).sort(
+          (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+        );
+        setOrders(merged);
+        localStorage.setItem('kenyak_orders', JSON.stringify(merged));
+        setFirestoreCheck({ ok: true, message: 'Live Firestore sync active' });
+      },
+      (err) => {
+        console.warn('Firestore orders listener warning:', err);
+        setOrders(local);
+        setFirestoreCheck({ ok: false, message: err.message });
+      }
+    );
+
+    const handleLocalOrderEvent = () => {
+      const latest = JSON.parse(localStorage.getItem('kenyak_orders') || '[]');
+      setOrders(latest);
+    };
+    window.addEventListener('kenyak_order_placed', handleLocalOrderEvent);
+
+    return () => {
+      unsubscribeOrders();
+      window.removeEventListener('kenyak_order_placed', handleLocalOrderEvent);
+    };
+  }, [isOpen, isAuthorized]);
+
+  const runDiagnostics = async () => {
+    const r2 = await checkR2Status();
+    setR2Status({ checked: true, ...r2 });
+
+    if (isFirebaseConfigured && db) {
+      try {
+        await getDocs(collection(db, 'products'));
+        setFirestoreCheck({ ok: true, message: 'Connected & readable' });
+      } catch (err) {
+        setFirestoreCheck({ ok: false, message: err.message });
+      }
     }
   };
 
@@ -153,7 +211,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
       setIsAuthorized(true);
       sessionStorage.setItem('kenyak_admin_auth', 'true');
       setErrorMsg('');
-      showToast("Dashboard Unlocked! Welcome Admin 🚀");
+      showToast('Dashboard Unlocked!');
     } else {
       setErrorMsg('Invalid admin password. Default is: admin123');
     }
@@ -163,55 +221,54 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
     setIsAuthorized(false);
     sessionStorage.removeItem('kenyak_admin_auth');
     setPassword('');
-    showToast("Logged out of Admin Portal", "info");
+    showToast('Logged out of Admin Portal', 'info');
   };
 
-  // Image Upload & Canvas Compressor
-  const handleImageFile = (file) => {
+  // Sticker Image Upload (R2 first -> compressed Canvas fallback)
+  const handleImageFile = async (file) => {
     if (!file) return;
     setUploading(true);
-    setUploadProgress(25);
+    setUploadProgress(10);
+    try {
+      const result = await uploadMediaAsset(file, 'stickers', setUploadProgress);
+      setProductForm(prev => ({ ...prev, image: result.url }));
+      showToast(result.message, result.storage === 'r2' ? 'success' : 'info');
+    } catch (err) {
+      showToast(err.message || 'Image upload failed', 'error');
+    } finally {
+      setUploading(false);
+      setTimeout(() => setUploadProgress(0), 600);
+    }
+  };
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      setUploadProgress(60);
-      const img = new Image();
-      img.onload = () => {
-        // Compress using canvas to max 800px width/height for fast loading & Firestore friendliness
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-        const maxDim = 800;
-        if (width > maxDim || height > maxDim) {
-          if (width > height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-        }
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-
-        const isPng = file.type === 'image/png';
-        const dataUrl = canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.85);
-
-        setProductForm(prev => ({ ...prev, image: dataUrl }));
-        setUploading(false);
-        setUploadProgress(100);
-        showToast("Image loaded and optimized!");
-      };
-      img.onerror = () => {
-        setProductForm(prev => ({ ...prev, image: reader.result }));
-        setUploading(false);
-        setUploadProgress(100);
-      };
-      img.src = e.target.result;
-    };
-    reader.readAsDataURL(file);
+  // Hero Media Upload (Video / Image -> R2 first, Canvas fallback for images)
+  const handleHeroFileUpload = async (file) => {
+    if (!file) return;
+    const isVideo = file.type.startsWith('video/');
+    setHeroUploading(true);
+    setHeroUploadProgress(10);
+    try {
+      const result = await uploadMediaAsset(file, 'hero', setHeroUploadProgress);
+      if (isVideo) {
+        setHeroForm(prev => ({
+          ...prev,
+          heroMediaType: 'video',
+          heroVideoUrl: result.url
+        }));
+      } else {
+        setHeroForm(prev => ({
+          ...prev,
+          heroMediaType: 'image',
+          heroImageUrl: result.url
+        }));
+      }
+      showToast(result.message, result.storage === 'r2' ? 'success' : 'info');
+    } catch (err) {
+      showToast(err.message || 'Hero upload failed', 'error');
+    } finally {
+      setHeroUploading(false);
+      setTimeout(() => setHeroUploadProgress(0), 600);
+    }
   };
 
   // Product CRUD
@@ -249,14 +306,14 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
       badgeColor: 'yellow',
       image: '/stickers/' + (stickerImages[0] || 'WhatsApp Image 2026-07-13 at 3.25.11 PM (1).jpeg'),
       description: 'Ultra-durable die-cut vinyl waterproof sticker.',
-      featuresText: "100% Waterproof Vinyl\nScratch & UV Resistant\nResidue-free removal"
+      featuresText: '100% Waterproof Vinyl\nScratch & UV Resistant\nResidue-free removal'
     });
   };
 
   const handleSaveProduct = async (e) => {
     e.preventDefault();
     if (!productForm.name || !productForm.price) {
-      alert("Please provide a name and price.");
+      showToast('Please provide a sticker name and price.', 'error');
       return;
     }
 
@@ -280,30 +337,24 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
       features
     };
 
+    const targetId = editingProduct && editingProduct.id ? editingProduct.id : Date.now();
+
     if (isFirebaseConfigured && db) {
       try {
-        if (editingProduct && editingProduct.id) {
-          const docRef = doc(db, 'products', String(editingProduct.id));
-          await setDoc(docRef, { ...formattedProduct, id: editingProduct.id });
-        } else {
-          const newId = Date.now();
-          const docRef = doc(db, 'products', String(newId));
-          await setDoc(docRef, { ...formattedProduct, id: newId });
-        }
+        await setDoc(doc(db, 'products', String(targetId)), { ...formattedProduct, id: targetId });
       } catch (err) {
-        alert("Firestore error: " + err.message);
+        showToast('Firestore error: ' + err.message, 'error');
         return;
       }
     }
 
-    // Local state update
     if (editingProduct && editingProduct.id) {
-      setLocalProducts(prev => prev.map(p => p.id === editingProduct.id ? { ...p, ...formattedProduct } : p));
-      showToast("Sticker updated successfully!");
+      setLocalProducts(prev => prev.map(p => (p.id === editingProduct.id ? { ...p, ...formattedProduct } : p)));
+      showToast('Sticker saved to database!');
     } else {
-      const newProduct = { ...formattedProduct, id: Date.now() };
+      const newProduct = { ...formattedProduct, id: targetId };
       setLocalProducts(prev => [newProduct, ...prev]);
-      showToast("New sticker created!");
+      showToast('New sticker saved to database!');
     }
 
     setEditingProduct(null);
@@ -316,13 +367,13 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
       try {
         await deleteDoc(doc(db, 'products', String(id)));
       } catch (err) {
-        alert("Firestore error: " + err.message);
+        showToast('Firestore error: ' + err.message, 'error');
         return;
       }
     }
 
     setLocalProducts(prev => prev.filter(p => p.id !== id));
-    showToast(`Deleted "${name}"`, "info");
+    showToast(`Deleted "${name}"`, 'info');
   };
 
   // Quick 1-Click Toggles
@@ -332,11 +383,11 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
       try {
         await updateDoc(doc(db, 'products', String(productId)), { isBestSeller: newStatus });
       } catch (e) {
-        console.warn("Firestore update error:", e);
+        showToast('Firestore sync warning: ' + e.message, 'error');
       }
     }
-    setLocalProducts(prev => prev.map(p => p.id === productId ? { ...p, isBestSeller: newStatus } : p));
-    showToast(newStatus ? "⭐ Added to Best Sellers" : "Removed from Best Sellers");
+    setLocalProducts(prev => prev.map(p => (p.id === productId ? { ...p, isBestSeller: newStatus } : p)));
+    showToast(newStatus ? 'Added to Hall of Fame' : 'Removed from Hall of Fame');
   };
 
   const handleQuickToggleHot = async (productId, currentBadge) => {
@@ -347,11 +398,11 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
       try {
         await updateDoc(doc(db, 'products', String(productId)), { badge: newBadge, badgeColor: newColor });
       } catch (e) {
-        console.warn("Firestore update error:", e);
+        showToast('Firestore sync warning: ' + e.message, 'error');
       }
     }
-    setLocalProducts(prev => prev.map(p => p.id === productId ? { ...p, badge: newBadge, badgeColor: newColor } : p));
-    showToast(!isCurrentlyHot ? "🔥 Featured in Hot Drops" : "Removed from Hot Drops");
+    setLocalProducts(prev => prev.map(p => (p.id === productId ? { ...p, badge: newBadge, badgeColor: newColor } : p)));
+    showToast(!isCurrentlyHot ? 'Featured in Hot Drops' : 'Removed from Hot Drops');
   };
 
   const handleDuplicateProduct = async (product) => {
@@ -366,17 +417,17 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
       try {
         await setDoc(doc(db, 'products', String(newId)), cloned);
       } catch (e) {
-        console.warn("Firestore clone error:", e);
+        showToast('Firestore clone warning: ' + e.message, 'error');
       }
     }
 
     setLocalProducts(prev => [cloned, ...prev]);
-    showToast("Sticker duplicated!");
+    showToast('Sticker duplicated!');
   };
 
   // Order Management Handlers
   const handleUpdateOrderStatus = async (orderId, newStatus) => {
-    const updated = orders.map(o => o.id === orderId ? { ...o, status: newStatus } : o);
+    const updated = orders.map(o => (o.id === orderId ? { ...o, status: newStatus } : o));
     setOrders(updated);
     localStorage.setItem('kenyak_orders', JSON.stringify(updated));
 
@@ -384,7 +435,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
       try {
         await updateDoc(doc(db, 'orders', orderId), { status: newStatus });
       } catch (e) {
-        console.warn("Firestore order update error:", e);
+        showToast('Firestore update error: ' + e.message, 'error');
       }
     }
     showToast(`Order #${orderId} marked as ${newStatus}`);
@@ -400,13 +451,13 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
       try {
         await deleteDoc(doc(db, 'orders', orderId));
       } catch (e) {
-        console.warn("Firestore order delete error:", e);
+        showToast('Firestore delete error: ' + e.message, 'error');
       }
     }
-    showToast("Order deleted", "info");
+    showToast('Order deleted', 'info');
   };
 
-  const handleCreateDemoOrder = () => {
+  const handleCreateDemoOrder = async () => {
     const demoId = `KN-${Math.floor(100000 + Math.random() * 900000)}`;
     const randomProduct = localProducts[Math.floor(Math.random() * localProducts.length)] || PRODUCTS[0];
     const demoOrder = {
@@ -418,9 +469,9 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
         address: 'Flat 402, Sunshine Heights, Powai',
         city: 'Mumbai',
         pincode: '400076',
-        state: 'Maharashtra'
+        state: ''
       },
-      paymentMethod: 'UPI',
+      paymentMethod: 'WhatsApp',
       items: [
         {
           id: randomProduct.id,
@@ -440,10 +491,58 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
     const updated = [demoOrder, ...orders];
     setOrders(updated);
     localStorage.setItem('kenyak_orders', JSON.stringify(updated));
-    showToast("Demo Order Created!");
+
+    if (isFirebaseConfigured && db) {
+      try {
+        await setDoc(doc(db, 'orders', demoId), demoOrder);
+      } catch (err) {
+        console.warn('Firestore demo order write error:', err);
+      }
+    }
+    showToast('Test Order Created & Synced!');
   };
 
-  // Settings Save Handler
+  const handleCopyAddress = (order) => {
+    const addr = `${order.shipping?.name || ''}\n${order.shipping?.phone || ''}\n${order.shipping?.address || ''}\n${order.shipping?.city || ''} - ${order.shipping?.pincode || ''}`;
+    navigator.clipboard?.writeText(addr);
+    showToast('Shipping address copied!');
+  };
+
+  // Save Hero Media to Firestore + LocalStorage
+  const handleSaveHeroMedia = async (e) => {
+    e.preventDefault();
+    if (heroForm.heroMediaType === 'video' && !heroForm.heroVideoUrl.trim()) {
+      showToast('Please select, upload, or paste a Hero Video URL.', 'error');
+      return;
+    }
+    if (heroForm.heroMediaType === 'image' && !heroForm.heroImageUrl.trim()) {
+      showToast('Please upload or paste a Hero Image URL.', 'error');
+      return;
+    }
+
+    const updatedSettings = {
+      ...siteSettings,
+      heroMediaType: heroForm.heroMediaType,
+      heroVideoUrl: heroForm.heroVideoUrl.trim(),
+      heroImageUrl: heroForm.heroImageUrl.trim(),
+      heroOverlayOpacity: Number(heroForm.heroOverlayOpacity ?? 0.15)
+    };
+
+    if (isFirebaseConfigured && db) {
+      try {
+        await setDoc(doc(db, 'settings', 'config'), updatedSettings);
+      } catch (err) {
+        showToast('Firestore error: ' + err.message, 'error');
+        return;
+      }
+    }
+
+    setSiteSettings(updatedSettings);
+    localStorage.setItem('kenyak_settings', JSON.stringify(updatedSettings));
+    showToast('Hero media saved & published live!');
+  };
+
+  // Save Copy & Pricing Settings Handler (preserves hero settings)
   const handleSaveSettings = async (e) => {
     e.preventDefault();
     const marqueeArray = settingsForm.marqueeTextCsv
@@ -452,6 +551,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
       .filter(item => item.length > 0);
 
     const updatedSettings = {
+      ...siteSettings,
       heroTitle: settingsForm.heroTitle,
       heroSubtitle: settingsForm.heroSubtitle,
       marqueeText: marqueeArray,
@@ -471,17 +571,16 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
 
     if (isFirebaseConfigured && db) {
       try {
-        const docRef = doc(db, 'settings', 'config');
-        await setDoc(docRef, updatedSettings);
+        await setDoc(doc(db, 'settings', 'config'), updatedSettings);
       } catch (err) {
-        alert("Firestore error: " + err.message);
+        showToast('Firestore error: ' + err.message, 'error');
         return;
       }
     }
 
     setSiteSettings(updatedSettings);
     localStorage.setItem('kenyak_settings', JSON.stringify(updatedSettings));
-    showToast("Storefront Settings Saved!");
+    showToast('Storefront settings saved to database!');
   };
 
   // JSON Export / Backup
@@ -502,7 +601,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
     a.download = `kenyak-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast("Catalog backup downloaded! 📥");
+    showToast('Catalog backup downloaded!');
   };
 
   // JSON Import / Restore
@@ -521,7 +620,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
           localStorage.setItem('kenyak_products', JSON.stringify(data.products));
 
           if (data.settings) {
-            setSiteSettings(data.settings);
+            setSiteSettings(prev => ({ ...prev, ...data.settings }));
             localStorage.setItem('kenyak_settings', JSON.stringify(data.settings));
           }
 
@@ -537,12 +636,12 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
             await batch.commit();
           }
 
-          showToast("Data restored successfully!");
+          showToast('Backup restored & synced!');
         } else {
-          alert("Invalid backup file format: missing products array.");
+          showToast('Invalid backup file: missing products array.', 'error');
         }
       } catch (err) {
-        alert("JSON Parse error: " + err.message);
+        showToast('JSON Parse error: ' + err.message, 'error');
       }
     };
     reader.readAsText(file);
@@ -550,7 +649,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
 
   // Reset to Factory Default 54 Stickers
   const handleResetToDefault = async () => {
-    if (!confirm("Reset catalog back to the original 54 stock stickers? Any custom added stickers will be cleared.")) return;
+    if (!confirm('Reset catalog back to the original 54 stock stickers? Custom added stickers will be cleared.')) return;
 
     setLocalProducts(PRODUCTS);
     localStorage.setItem('kenyak_products', JSON.stringify(PRODUCTS));
@@ -564,22 +663,22 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
         });
         await batch.commit();
       } catch (e) {
-        console.warn("Firestore reset warning:", e);
+        showToast('Firestore reset warning: ' + e.message, 'error');
       }
     }
 
-    showToast("Catalog restored to factory defaults (54 stickers)!");
+    showToast('Catalog restored to factory defaults (54 stickers)!');
   };
 
   // Bootstrap Cloud Firestore
   const handleBootstrapFirestore = async () => {
     if (!isFirebaseConfigured || !db) {
-      alert("Firebase is not connected in src/firebase.js.");
+      showToast('Firebase is not connected in src/firebase.js.', 'error');
       return;
     }
-    if (!confirm("Upload current catalog of products and settings to Firestore?")) return;
+    if (!confirm('Upload current catalog of products and settings to Firestore?')) return;
 
-    setSyncLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] Uploading ${localProducts.length} items to Firestore...`]);
+    setSyncLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] Syncing ${localProducts.length} items & settings to Firestore...`]);
 
     try {
       const batch = writeBatch(db);
@@ -590,15 +689,16 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
       batch.set(doc(db, 'settings', 'config'), siteSettings);
       await batch.commit();
       setSyncLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ✅ Firestore write successful!`]);
-      showToast("Firestore synced!");
+      showToast('Firestore synced cleanly!');
     } catch (err) {
       setSyncLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ❌ Error: ${err.message}`]);
+      showToast('Firestore sync error: ' + err.message, 'error');
     }
   };
 
-  // Filter products for the list
+  // Derived Catalog & KPI Metrics
   const filteredProducts = localProducts.filter(product => {
-    const matchesSearch = 
+    const matchesSearch =
       product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       product.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (product.badge || '').toLowerCase().includes(searchTerm.toLowerCase());
@@ -614,17 +714,31 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
     return matchesSearch && matchesCategory && matchesStatus;
   });
 
+  const filteredOrders = orders.filter(order => {
+    const matchesStatus = orderStatusFilter === 'all' || order.status === orderStatusFilter;
+    const q = orderSearch.trim().toLowerCase();
+    if (!q) return matchesStatus;
+    const matchesQuery =
+      (order.id || '').toLowerCase().includes(q) ||
+      (order.shipping?.name || '').toLowerCase().includes(q) ||
+      (order.shipping?.phone || '').toLowerCase().includes(q);
+    return matchesStatus && matchesQuery;
+  });
+
   const bestSellerCount = localProducts.filter(p => p.isBestSeller).length;
   const hotItemsCount = localProducts.filter(p => ['HOT ITEM', 'TRENDING', 'NEW DROP', 'HOLOGRAPHIC', 'LIMITED'].includes(p.badge)).length;
+  const pendingOrdersCount = orders.filter(o => (o.status || 'Pending') === 'Pending').length;
+  const totalRevenue = orders
+    .filter(o => o.status !== 'Cancelled')
+    .reduce((sum, o) => sum + (Number(o.total) || 0), 0);
 
   return (
     <div className="admin-portal-backdrop" role="dialog" aria-modal="true">
       <div className="admin-portal-modal">
-        
         {/* Toast Alert Banner */}
         {toast && (
           <div className={`admin-toast ${toast.type}`}>
-            {toast.type === 'info' ? <AlertCircle size={16} /> : <Check size={16} />}
+            {toast.type === 'info' || toast.type === 'error' ? <AlertCircle size={16} /> : <Check size={16} />}
             <span>{toast.message}</span>
           </div>
         )}
@@ -636,15 +750,18 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
               <Database size={18} />
             </div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <h2 className="admin-title">Kenyak Admin Center</h2>
                 {isFirebaseConfigured ? (
-                  <span className="admin-status-badge cloud">CLOUD SYNCED</span>
+                  <span className="admin-status-badge cloud">DB: FIRESTORE</span>
                 ) : (
                   <span className="admin-status-badge local">LOCAL STORAGE</span>
                 )}
+                <span className={`admin-status-badge ${r2Status.configured ? 'cloud' : 'local'}`}>
+                  {r2Status.configured ? 'R2: CONNECTED' : 'R2: FALLBACK'}
+                </span>
               </div>
-              <p className="admin-subtitle">Store management, catalog pricing, and incoming customer orders</p>
+              <p className="admin-subtitle">Manage stickers, incoming WhatsApp orders, hero media &amp; cloud storage</p>
             </div>
           </div>
 
@@ -689,10 +806,68 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
         ) : (
           /* Main Dashboard Layout */
           <div className="admin-dashboard-container">
-            
-            {/* Top Navigation Bar */}
+            {/* Top At-a-Glance KPI Stats Bar */}
+            <div className="admin-kpi-strip">
+              <button
+                type="button"
+                onClick={() => { setActiveTab('orders'); setOrderStatusFilter('Pending'); }}
+                className="admin-kpi-card"
+              >
+                <div className="admin-kpi-top">
+                  <span>Orders</span>
+                  <ShoppingCart size={14} />
+                </div>
+                <div className="admin-kpi-val">{orders.length}</div>
+                <div className="admin-kpi-sub">
+                  {pendingOrdersCount > 0 ? `${pendingOrdersCount} pending action` : 'All caught up'}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setActiveTab('orders'); setOrderStatusFilter('all'); }}
+                className="admin-kpi-card"
+              >
+                <div className="admin-kpi-top">
+                  <span>Revenue</span>
+                  <IndianRupee size={14} />
+                </div>
+                <div className="admin-kpi-val">₹{totalRevenue.toLocaleString('en-IN')}</div>
+                <div className="admin-kpi-sub">Excl. cancelled</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setActiveTab('products'); setEditingProduct(null); }}
+                className="admin-kpi-card"
+              >
+                <div className="admin-kpi-top">
+                  <span>Stickers</span>
+                  <Package size={14} />
+                </div>
+                <div className="admin-kpi-val">{localProducts.length}</div>
+                <div className="admin-kpi-sub">{bestSellerCount} Bestsellers • {hotItemsCount} Hot</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('cloud')}
+                className="admin-kpi-card"
+              >
+                <div className="admin-kpi-top">
+                  <span>DB &amp; R2</span>
+                  <HardDrive size={14} />
+                </div>
+                <div className="admin-kpi-val" style={{ fontSize: '0.95rem' }}>
+                  {firestoreCheck.ok ? 'DB Ready' : 'DB Issue'} • {r2Status.configured ? 'R2 Ready' : 'R2 Pending'}
+                </div>
+                <div className="admin-kpi-sub">Tap for diagnostics</div>
+              </button>
+            </div>
+
+            {/* Navigation Tabs */}
             <div className="admin-tab-nav">
-              <button 
+              <button
                 onClick={() => { setActiveTab('products'); setEditingProduct(null); }}
                 className={`admin-tab-btn ${activeTab === 'products' ? 'active' : ''}`}
               >
@@ -700,45 +875,52 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                 <span>Stickers ({localProducts.length})</span>
               </button>
 
-              <button 
+              <button
                 onClick={() => { setActiveTab('orders'); setEditingProduct(null); }}
                 className={`admin-tab-btn ${activeTab === 'orders' ? 'active' : ''}`}
               >
                 <ShoppingCart size={16} />
                 <span>Orders ({orders.length})</span>
-                {orders.filter(o => o.status === 'Pending').length > 0 && (
-                  <span className="admin-tab-pill">{orders.filter(o => o.status === 'Pending').length} new</span>
+                {pendingOrdersCount > 0 && (
+                  <span className="admin-tab-pill">{pendingOrdersCount} new</span>
                 )}
               </button>
 
-              <button 
+              <button
+                onClick={() => { setActiveTab('hero'); setEditingProduct(null); }}
+                className={`admin-tab-btn ${activeTab === 'hero' ? 'active' : ''}`}
+              >
+                <Film size={16} />
+                <span>Hero Media</span>
+              </button>
+
+              <button
                 onClick={() => { setActiveTab('sections'); setEditingProduct(null); }}
                 className={`admin-tab-btn ${activeTab === 'sections' ? 'active' : ''}`}
               >
                 <Layers size={16} />
-                <span>Sections & Copy</span>
+                <span>Copy</span>
               </button>
 
-              <button 
+              <button
                 onClick={() => { setActiveTab('pricing'); setEditingProduct(null); }}
                 className={`admin-tab-btn ${activeTab === 'pricing' ? 'active' : ''}`}
               >
                 <Settings size={16} />
-                <span>Pricing & Contact</span>
+                <span>Pricing &amp; Contact</span>
               </button>
 
-              <button 
-                onClick={() => { setActiveTab('cloud'); setEditingProduct(null); }}
+              <button
+                onClick={() => { setActiveTab('cloud'); setEditingProduct(null); runDiagnostics(); }}
                 className={`admin-tab-btn ${activeTab === 'cloud' ? 'active' : ''}`}
               >
                 <CloudLightning size={16} />
-                <span>Backup & Cloud</span>
+                <span>DB &amp; R2</span>
               </button>
             </div>
 
             {/* Tab Body */}
             <div className="admin-content-scroll">
-              
               {/* ============================================================== */}
               {/* TAB 1: STICKER PRODUCTS CATALOG                                */}
               {/* ============================================================== */}
@@ -746,8 +928,6 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                 <>
                   {editingProduct === null ? (
                     <div className="admin-products-view">
-                      
-                      {/* Search & Action Bar */}
                       <div className="admin-toolbar">
                         <div className="admin-search-wrap">
                           <Search size={16} className="admin-search-icon" />
@@ -772,7 +952,6 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                         </div>
                       </div>
 
-                      {/* Filter Pills */}
                       <div className="admin-filters-bar">
                         <div className="admin-category-pills">
                           {[
@@ -804,18 +983,17 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                             onClick={() => setStatusFilter('bestseller')}
                             className={`admin-status-pill ${statusFilter === 'bestseller' ? 'active' : ''}`}
                           >
-                            ⭐ Bestsellers ({bestSellerCount})
+                            Bestsellers ({bestSellerCount})
                           </button>
                           <button
                             onClick={() => setStatusFilter('hot')}
                             className={`admin-status-pill ${statusFilter === 'hot' ? 'active' : ''}`}
                           >
-                            🔥 Hot Drops ({hotItemsCount})
+                            Hot Drops ({hotItemsCount})
                           </button>
                         </div>
                       </div>
 
-                      {/* Products List */}
                       {filteredProducts.length === 0 ? (
                         <div className="admin-empty-state">
                           <Package size={40} />
@@ -869,38 +1047,38 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                                   <button
                                     onClick={() => handleQuickToggleBestseller(p.id, p.isBestSeller)}
                                     className={`admin-toggle-btn ${p.isBestSeller ? 'active-gold' : ''}`}
-                                    title={p.isBestSeller ? "Remove from Hall of Fame" : "Feature in Hall of Fame (Bestsellers)"}
+                                    title={p.isBestSeller ? 'Remove from Hall of Fame' : 'Feature in Hall of Fame'}
                                   >
                                     <Crown size={13} /> {p.isBestSeller ? 'Bestseller' : '+ Bestseller'}
                                   </button>
-                                  
+
                                   <button
                                     onClick={() => handleQuickToggleHot(p.id, p.badge)}
                                     className={`admin-toggle-btn ${isHot ? 'active-flame' : ''}`}
-                                    title={isHot ? "Remove from Hot Drops" : "Feature in Hot Drops"}
+                                    title={isHot ? 'Remove from Hot Drops' : 'Feature in Hot Drops'}
                                   >
                                     <Flame size={13} /> {isHot ? 'Hot Item' : '+ Hot Item'}
                                   </button>
                                 </div>
 
                                 <div className="admin-row-actions">
-                                  <button 
-                                    onClick={() => handleEditClick(p)} 
-                                    className="admin-action-btn edit" 
+                                  <button
+                                    onClick={() => handleEditClick(p)}
+                                    className="admin-action-btn edit"
                                     title="Edit Sticker"
                                   >
                                     <Edit2 size={15} />
                                   </button>
-                                  <button 
-                                    onClick={() => handleDuplicateProduct(p)} 
-                                    className="admin-action-btn copy" 
+                                  <button
+                                    onClick={() => handleDuplicateProduct(p)}
+                                    className="admin-action-btn copy"
                                     title="Duplicate Sticker"
                                   >
                                     <Copy size={15} />
                                   </button>
-                                  <button 
-                                    onClick={() => handleDeleteProduct(p.id, p.name)} 
-                                    className="admin-action-btn delete" 
+                                  <button
+                                    onClick={() => handleDeleteProduct(p.id, p.name)}
+                                    className="admin-action-btn delete"
                                     title="Delete Sticker"
                                   >
                                     <Trash2 size={15} />
@@ -916,17 +1094,14 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                     /* Add / Edit Form */
                     <div className="admin-form-container">
                       <div className="admin-form-header">
-                        <h3>{productForm.id ? "Edit Sticker Details" : "Add New Sticker Drop"}</h3>
+                        <h3>{productForm.id ? 'Edit Sticker Details' : 'Add New Sticker Drop'}</h3>
                         <button onClick={() => setEditingProduct(null)} className="admin-btn-ghost">
                           <X size={16} /> Back to Catalog
                         </button>
                       </div>
 
                       <div className="admin-form-split">
-                        
-                        {/* Left: Input Form */}
                         <form onSubmit={handleSaveProduct} className="admin-form-fields">
-                          
                           <div className="admin-field-group">
                             <label className="admin-label">Sticker Name *</label>
                             <input
@@ -947,8 +1122,8 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                                 onChange={(e) => setProductForm(prev => ({ ...prev, category: e.target.value }))}
                                 className="admin-select-input"
                               >
-                                <option value="tech">Tech & Dev</option>
-                                <option value="anime">Anime & Waifu</option>
+                                <option value="tech">Tech &amp; Dev</option>
+                                <option value="anime">Anime &amp; Waifu</option>
                                 <option value="meme">Pop Memes</option>
                                 <option value="skins">Laptop Skins</option>
                                 <option value="bumper">Reflective Bumper</option>
@@ -959,7 +1134,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                               <label className="admin-label">Badge Label (Optional)</label>
                               <input
                                 type="text"
-                                placeholder="e.g. HOT, NEW, HOLOGRAPHIC"
+                                placeholder="e.g. HOT ITEM, NEW, HOLOGRAPHIC"
                                 value={productForm.badge}
                                 onChange={(e) => setProductForm(prev => ({ ...prev, badge: e.target.value }))}
                                 className="admin-text-input"
@@ -993,11 +1168,16 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                             </div>
                           </div>
 
-                          {/* Image Selector & Uploader */}
+                          {/* Image Selector & R2 Uploader */}
                           <div className="admin-field-group admin-upload-box">
-                            <label className="admin-label">Sticker Artwork (Image/Video)</label>
-                            
-                            <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                              <label className="admin-label" style={{ margin: 0 }}>Sticker Artwork</label>
+                              <span style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
+                                {r2Status.configured ? 'Uploads straight to Cloudflare R2' : 'Fallback image compression active'}
+                              </span>
+                            </div>
+
+                            <div style={{ display: 'flex', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
                               <select
                                 value={productForm.image.startsWith('/stickers/') ? productForm.image.replace('/stickers/', '') : ''}
                                 onChange={(e) => {
@@ -1006,33 +1186,34 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                                   }
                                 }}
                                 className="admin-select-input"
-                                style={{ flex: 1 }}
+                                style={{ flex: 1, minWidth: '180px' }}
                               >
-                                <option value="">-- Pick from 54 Stock Sticker Assets --</option>
+                                <option value="">-- Pick from Stock Sticker Assets --</option>
                                 {stickerImages.map(img => (
                                   <option key={img} value={img}>{img}</option>
                                 ))}
                               </select>
-                              
+
                               <button
                                 type="button"
                                 onClick={() => fileInputRef.current?.click()}
                                 className="admin-btn-secondary"
+                                disabled={uploading}
                               >
-                                <Upload size={14} /> Upload Custom
+                                <Upload size={14} /> {uploading ? 'Uploading...' : r2Status.configured ? 'Upload to R2' : 'Upload Image'}
                               </button>
                               <input
                                 type="file"
                                 ref={fileInputRef}
                                 onChange={(e) => handleImageFile(e.target.files[0])}
-                                accept="image/*,video/*"
+                                accept="image/*"
                                 style={{ display: 'none' }}
                               />
                             </div>
 
                             <input
                               type="text"
-                              placeholder="Or paste direct image URL or Base64 data:image URL..."
+                              placeholder="Or paste Cloudflare R2 / external image URL..."
                               value={productForm.image}
                               onChange={(e) => setProductForm(prev => ({ ...prev, image: e.target.value }))}
                               className="admin-text-input"
@@ -1053,7 +1234,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                                 checked={productForm.isBestSeller}
                                 onChange={(e) => setProductForm(prev => ({ ...prev, isBestSeller: e.target.checked }))}
                               />
-                              <span>⭐ Feature in <strong>Hall of Fame (Bestsellers)</strong></span>
+                              <span>Feature in <strong>Hall of Fame (Bestsellers)</strong></span>
                             </label>
 
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1064,9 +1245,9 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                                 className="admin-select-input"
                                 style={{ width: '130px', padding: '6px' }}
                               >
-                                <option value="yellow">Amber / Orange</option>
-                                <option value="purple">Neon Purple</option>
-                                <option value="cyan">Neon Cyan</option>
+                                <option value="yellow">Light Pill</option>
+                                <option value="purple">Solid Black</option>
+                                <option value="cyan">Subtle Zinc</option>
                               </select>
                             </div>
                           </div>
@@ -1094,7 +1275,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
 
                           <div className="admin-form-actions">
                             <button type="submit" className="admin-btn-primary">
-                              <Save size={16} /> Save Sticker to Catalog
+                              <Save size={16} /> Save Sticker to Database
                             </button>
                             <button type="button" onClick={() => setEditingProduct(null)} className="admin-btn-secondary">
                               Cancel
@@ -1124,7 +1305,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                               <h4 style={{ margin: '6px 0 4px 0', fontSize: '1rem', color: '#fff' }}>
                                 {productForm.name || 'Untitled Sticker'}
                               </h4>
-                              
+
                               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '4px 0 10px 0' }}>
                                 <span style={{ fontSize: '1.1rem', fontWeight: '900', color: 'var(--neon-yellow)' }}>₹{productForm.price}</span>
                                 {productForm.compareAtPrice && Number(productForm.compareAtPrice) > Number(productForm.price) && (
@@ -1140,7 +1321,6 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                             </div>
                           </div>
                         </div>
-
                       </div>
                     </div>
                   )}
@@ -1148,23 +1328,25 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
               )}
 
               {/* ============================================================== */}
-              {/* TAB 2: INCOMING ORDERS                                         */}
+              {/* TAB 2: INCOMING ORDERS (REAL-TIME SYNC + SEARCH)               */}
               {/* ============================================================== */}
               {activeTab === 'orders' && (
                 <div className="admin-orders-view">
-                  
-                  {/* Orders Toolbar */}
-                  <div className="admin-toolbar">
-                    <div className="admin-status-filters">
-                      {['all', 'Pending', 'Shipped', 'Delivered', 'Cancelled'].map(s => (
-                        <button
-                          key={s}
-                          onClick={() => setOrderStatusFilter(s)}
-                          className={`admin-filter-pill ${orderStatusFilter === s ? 'active' : ''}`}
-                        >
-                          {s === 'all' ? `All Orders (${orders.length})` : `${s} (${orders.filter(o => o.status === s).length})`}
+                  <div className="admin-toolbar" style={{ flexWrap: 'wrap', gap: '12px' }}>
+                    <div className="admin-search-wrap" style={{ minWidth: '220px' }}>
+                      <Search size={16} className="admin-search-icon" />
+                      <input
+                        type="text"
+                        placeholder="Search Order ID, customer name, or phone..."
+                        value={orderSearch}
+                        onChange={(e) => setOrderSearch(e.target.value)}
+                        className="admin-search-input"
+                      />
+                      {orderSearch && (
+                        <button onClick={() => setOrderSearch('')} className="admin-search-clear">
+                          <X size={14} />
                         </button>
-                      ))}
+                      )}
                     </div>
 
                     <button onClick={handleCreateDemoOrder} className="admin-btn-secondary" style={{ fontSize: '0.75rem' }}>
@@ -1172,127 +1354,323 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                     </button>
                   </div>
 
-                  {orders.length === 0 ? (
+                  <div className="admin-status-filters" style={{ marginBottom: '16px' }}>
+                    {['all', 'Pending', 'Shipped', 'Delivered', 'Cancelled'].map(s => (
+                      <button
+                        key={s}
+                        onClick={() => setOrderStatusFilter(s)}
+                        className={`admin-filter-pill ${orderStatusFilter === s ? 'active' : ''}`}
+                      >
+                        {s === 'all' ? `All Orders (${orders.length})` : `${s} (${orders.filter(o => o.status === s).length})`}
+                      </button>
+                    ))}
+                  </div>
+
+                  {filteredOrders.length === 0 ? (
                     <div className="admin-empty-state">
                       <ShoppingCart size={40} />
-                      <h4>No orders placed yet</h4>
-                      <p>When customers complete checkout via COD or UPI, orders appear here automatically.</p>
-                      <button onClick={handleCreateDemoOrder} className="admin-btn-primary" style={{ marginTop: '12px' }}>
-                        Generate Sample Customer Order
-                      </button>
+                      <h4>{orders.length === 0 ? 'No orders placed yet' : 'No matching orders found'}</h4>
+                      <p>
+                        {orders.length === 0
+                          ? 'When customers complete Express WhatsApp Checkout, orders save here automatically in real time.'
+                          : 'Try clearing the order search or status filter.'}
+                      </p>
+                      {orders.length === 0 ? (
+                        <button onClick={handleCreateDemoOrder} className="admin-btn-primary" style={{ marginTop: '12px' }}>
+                          Generate Sample Customer Order
+                        </button>
+                      ) : (
+                        <button onClick={() => { setOrderSearch(''); setOrderStatusFilter('all'); }} className="admin-btn-secondary" style={{ marginTop: '12px' }}>
+                          Reset Order Filters
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="admin-orders-list">
-                      {orders
-                        .filter(o => orderStatusFilter === 'all' || o.status === orderStatusFilter)
-                        .map(order => (
-                          <div key={order.id} className="admin-order-card">
-                            
-                            <div className="admin-order-header">
-                              <div>
-                                <span className="admin-order-id">#{order.id}</span>
-                                <span className="admin-order-date">
-                                  {order.createdAt ? new Date(order.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'Recent'}
+                      {filteredOrders.map(order => (
+                        <div key={order.id} className="admin-order-card">
+                          <div className="admin-order-header">
+                            <div>
+                              <span className="admin-order-id">#{order.id}</span>
+                              <span className="admin-order-date">
+                                {order.createdAt ? new Date(order.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'Recent'}
+                              </span>
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <select
+                                value={order.status || 'Pending'}
+                                onChange={(e) => handleUpdateOrderStatus(order.id, e.target.value)}
+                                className={`admin-status-dropdown ${order.status?.toLowerCase() || 'pending'}`}
+                              >
+                                <option value="Pending">Pending (Processing)</option>
+                                <option value="Shipped">Shipped (In Transit)</option>
+                                <option value="Delivered">Delivered</option>
+                                <option value="Cancelled">Cancelled</option>
+                              </select>
+                              <button onClick={() => handleDeleteOrder(order.id)} className="admin-action-btn delete" title="Delete Order">
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="admin-order-grid">
+                            <div className="admin-order-col">
+                              <span className="admin-order-col-title">Customer &amp; Delivery Details</span>
+                              <div className="admin-order-info-line">
+                                <strong>{order.shipping?.name || 'Customer'}</strong>
+                              </div>
+                              <div className="admin-order-info-line">
+                                <Phone size={13} style={{ color: 'var(--neon-cyan)' }} />
+                                <a href={`tel:${order.shipping?.phone}`} style={{ color: '#fff', textDecoration: 'none' }}>
+                                  {order.shipping?.phone}
+                                </a>
+                                {order.shipping?.phone && (
+                                  <a
+                                    href={`https://wa.me/91${order.shipping.phone.replace(/\D/g, '')}?text=Hi%20${encodeURIComponent(order.shipping.name || '')},%20regarding%20your%20Kenyak%20Stickers%20Order%20%23${order.id}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="admin-whatsapp-btn"
+                                    title="Open WhatsApp Chat"
+                                  >
+                                    Chat on WhatsApp
+                                  </a>
+                                )}
+                              </div>
+                              <div className="admin-order-info-line" style={{ alignItems: 'flex-start' }}>
+                                <MapPin size={13} style={{ color: 'var(--neon-purple)', flexShrink: 0, marginTop: '3px' }} />
+                                <span>
+                                  {order.shipping?.address}, {order.shipping?.city} - {order.shipping?.pincode}{order.shipping?.state ? ` (${order.shipping.state})` : ''}
                                 </span>
                               </div>
-
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <select
-                                  value={order.status || 'Pending'}
-                                  onChange={(e) => handleUpdateOrderStatus(order.id, e.target.value)}
-                                  className={`admin-status-dropdown ${order.status?.toLowerCase() || 'pending'}`}
+                              <div className="admin-order-info-line" style={{ marginTop: '6px', justifyContent: 'space-between' }}>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                                  <Truck size={13} style={{ color: 'var(--neon-yellow)' }} />
+                                  Channel: <strong>{order.paymentMethod || 'WhatsApp'}</strong>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyAddress(order)}
+                                  className="admin-mini-copy-btn"
                                 >
-                                  <option value="Pending">Pending (Processing)</option>
-                                  <option value="Shipped">Shipped (In Transit)</option>
-                                  <option value="Delivered">Delivered</option>
-                                  <option value="Cancelled">Cancelled</option>
-                                </select>
-                                <button onClick={() => handleDeleteOrder(order.id)} className="admin-action-btn delete" title="Delete Order">
-                                  <Trash2 size={14} />
+                                  <Copy size={12} /> Copy Address
                                 </button>
                               </div>
                             </div>
 
-                            <div className="admin-order-grid">
-                              {/* Customer Details */}
-                              <div className="admin-order-col">
-                                <span className="admin-order-col-title">Customer & Delivery Details</span>
-                                <div className="admin-order-info-line">
-                                  <strong>{order.shipping?.name || 'Customer'}</strong>
-                                </div>
-                                <div className="admin-order-info-line">
-                                  <Phone size={13} style={{ color: 'var(--neon-cyan)' }} />
-                                  <a href={`tel:${order.shipping?.phone}`} style={{ color: '#fff', textDecoration: 'none' }}>
-                                    {order.shipping?.phone}
-                                  </a>
-                                  {order.shipping?.phone && (
-                                    <a 
-                                      href={`https://wa.me/91${order.shipping.phone.replace(/\D/g,'')}?text=Hi%20${encodeURIComponent(order.shipping.name || '')},%20regarding%20your%20Kenyak%20Stickers%20Order%20%23${order.id}`}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="admin-whatsapp-btn"
-                                      title="Open WhatsApp Chat"
-                                    >
-                                      Chat on WhatsApp
-                                    </a>
-                                  )}
-                                </div>
-                                <div className="admin-order-info-line">
-                                  <MapPin size={13} style={{ color: 'var(--neon-purple)', flexShrink: 0 }} />
-                                  <span>
-                                    {order.shipping?.address}, {order.shipping?.city} - {order.shipping?.pincode}{order.shipping?.state ? ` (${order.shipping.state})` : ''}
-                                  </span>
-                                </div>
-                                <div className="admin-order-info-line" style={{ marginTop: '4px' }}>
-                                  <Truck size={13} style={{ color: 'var(--neon-yellow)' }} />
-                                  <span>Payment: <strong>{order.paymentMethod || 'UPI'}</strong></span>
-                                </div>
+                            <div className="admin-order-col">
+                              <span className="admin-order-col-title">Ordered Stickers ({(order.items || []).length})</span>
+                              <div className="admin-order-items-list">
+                                {(order.items || []).map((item, idx) => (
+                                  <div key={idx} className="admin-order-item-row">
+                                    <img src={item.image} alt="" className="admin-order-item-thumb" />
+                                    <div style={{ flex: 1 }}>
+                                      <div style={{ fontSize: '0.8rem', fontWeight: 'bold', color: '#fff' }}>{item.name}</div>
+                                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Qty: {item.quantity} × ₹{item.price}</div>
+                                    </div>
+                                    <div style={{ fontWeight: '800', color: 'var(--neon-yellow)' }}>
+                                      ₹{(item.price || 0) * (item.quantity || 1)}
+                                    </div>
+                                  </div>
+                                ))}
                               </div>
 
-                              {/* Purchased Items */}
-                              <div className="admin-order-col">
-                                <span className="admin-order-col-title">Ordered Stickers ({(order.items || []).length})</span>
-                                <div className="admin-order-items-list">
-                                  {(order.items || []).map((item, idx) => (
-                                    <div key={idx} className="admin-order-item-row">
-                                      <img src={item.image} alt="" className="admin-order-item-thumb" />
-                                      <div style={{ flex: 1 }}>
-                                        <div style={{ fontSize: '0.8rem', fontWeight: 'bold', color: '#fff' }}>{item.name}</div>
-                                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Qty: {item.quantity} × ₹{item.price}</div>
-                                      </div>
-                                      <div style={{ fontWeight: '800', color: 'var(--neon-yellow)' }}>
-                                        ₹{(item.price || 0) * (item.quantity || 1)}
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-
-                                <div className="admin-order-total-bar">
-                                  <span>Grand Total:</span>
-                                  <span style={{ fontSize: '1.1rem', fontWeight: '900', color: 'var(--neon-yellow)' }}>
-                                    ₹{order.total}
-                                  </span>
-                                </div>
+                              <div className="admin-order-total-bar">
+                                <span>Grand Total:</span>
+                                <span style={{ fontSize: '1.1rem', fontWeight: '900', color: 'var(--neon-yellow)' }}>
+                                  ₹{order.total}
+                                </span>
                               </div>
                             </div>
-
                           </div>
-                        ))}
+                        </div>
+                      ))}
                     </div>
                   )}
-
                 </div>
               )}
 
               {/* ============================================================== */}
-              {/* TAB 3: STOREFRONT SECTIONS & COPY                              */}
+              {/* TAB 3: HERO VIDEOS & IMAGES MANAGER                            */}
+              {/* ============================================================== */}
+              {activeTab === 'hero' && (
+                <form onSubmit={handleSaveHeroMedia} className="admin-settings-form">
+                  <div className="admin-section-block">
+                    <h4>Hero Background Mode</h4>
+                    <p>Switch seamlessly between a looping background video or a high-contrast static banner image.</p>
+
+                    <div className="admin-hero-mode-switch">
+                      <button
+                        type="button"
+                        onClick={() => setHeroForm(prev => ({ ...prev, heroMediaType: 'video' }))}
+                        className={`admin-hero-mode-btn ${heroForm.heroMediaType === 'video' ? 'active' : ''}`}
+                      >
+                        <Film size={16} /> Looping Hero Video
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHeroForm(prev => ({ ...prev, heroMediaType: 'image' }))}
+                        className={`admin-hero-mode-btn ${heroForm.heroMediaType === 'image' ? 'active' : ''}`}
+                      >
+                        <ImageIcon size={16} /> Hero Banner Image
+                      </button>
+                    </div>
+
+                    {/* Live Hero Preview Box */}
+                    <div className="admin-hero-preview-box">
+                      {heroForm.heroMediaType === 'image' && heroForm.heroImageUrl ? (
+                        <img
+                          src={heroForm.heroImageUrl}
+                          alt="Hero Preview"
+                          className="admin-hero-preview-media"
+                        />
+                      ) : heroForm.heroMediaType === 'image' ? (
+                        <div className="admin-hero-preview-empty">
+                          Upload an image or paste an image URL below to preview your Hero Banner
+                        </div>
+                      ) : (
+                        <video
+                          key={heroForm.heroVideoUrl}
+                          src={heroForm.heroVideoUrl}
+                          autoPlay
+                          loop
+                          muted
+                          playsInline
+                          className="admin-hero-preview-media"
+                        />
+                      )}
+
+                      <div
+                        className="admin-hero-preview-overlay"
+                        style={{ backgroundColor: `rgba(0, 0, 0, ${heroForm.heroOverlayOpacity})` }}
+                      />
+
+                      <div className="admin-hero-preview-ui">
+                        <span className="admin-hero-preview-badge">LIVE HERO PREVIEW</span>
+                        <div className="admin-hero-preview-cta-pill">Shop Stickers →</div>
+                      </div>
+                    </div>
+
+                    {/* Overlay Opacity Slider */}
+                    <div className="admin-field-group" style={{ marginTop: '16px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                        <label className="admin-label" style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <Sliders size={13} /> Contrast Overlay Darkness
+                        </label>
+                        <strong style={{ fontSize: '0.8rem', color: '#fff' }}>
+                          {Math.round(Number(heroForm.heroOverlayOpacity || 0) * 100)}%
+                        </strong>
+                      </div>
+                      <input
+                        type="range"
+                        min="0"
+                        max="0.75"
+                        step="0.05"
+                        value={heroForm.heroOverlayOpacity}
+                        onChange={(e) => setHeroForm(prev => ({ ...prev, heroOverlayOpacity: Number(e.target.value) }))}
+                        style={{ width: '100%', accentColor: '#ffffff', cursor: 'pointer' }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Media Upload & Picker */}
+                  <div className="admin-section-block">
+                    <h4>
+                      {heroForm.heroMediaType === 'video' ? 'Hero Video Source (MP4 / WebM)' : 'Hero Image Source (JPG / PNG / WebP)'}
+                    </h4>
+                    <p>
+                      {heroForm.heroMediaType === 'video'
+                        ? 'Upload a new video to Cloudflare R2, pick one of your existing studio clips, or paste any direct MP4 URL.'
+                        : 'Upload a crisp banner image to Cloudflare R2 (or fallback compressed storage) or paste a direct image URL.'}
+                    </p>
+
+                    {heroForm.heroMediaType === 'video' && (
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
+                        {STOCK_HERO_VIDEOS.map((clip) => (
+                          <button
+                            key={clip.url}
+                            type="button"
+                            onClick={() => setHeroForm(prev => ({ ...prev, heroVideoUrl: clip.url }))}
+                            className={`admin-filter-pill ${heroForm.heroVideoUrl === clip.url ? 'active' : ''}`}
+                          >
+                            <Film size={12} style={{ marginRight: '5px', verticalAlign: '-1px' }} />
+                            {clip.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                      <button
+                        type="button"
+                        onClick={() => heroFileInputRef.current?.click()}
+                        disabled={heroUploading}
+                        className="admin-btn-secondary"
+                      >
+                        <Upload size={15} />
+                        {heroUploading
+                          ? 'Uploading...'
+                          : heroForm.heroMediaType === 'video'
+                            ? 'Upload Video to R2 (.mp4 / .webm)'
+                            : 'Upload Banner Image'}
+                      </button>
+                      <input
+                        type="file"
+                        ref={heroFileInputRef}
+                        accept={heroForm.heroMediaType === 'video' ? 'video/mp4,video/webm,video/quicktime' : 'image/*'}
+                        onChange={(e) => handleHeroFileUpload(e.target.files[0])}
+                        style={{ display: 'none' }}
+                      />
+
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', alignSelf: 'center' }}>
+                        {r2Status.configured
+                          ? 'Cloudflare R2 active — supports full HD videos & images.'
+                          : 'R2 keys not wired in Vercel yet (images fall back cleanly; videos need R2 or an MP4 link).'}
+                      </span>
+                    </div>
+
+                    {heroUploading && (
+                      <div className="admin-progress-bar" style={{ marginBottom: '12px' }}>
+                        <div className="admin-progress-fill" style={{ width: `${heroUploadProgress}%` }}></div>
+                      </div>
+                    )}
+
+                    <div className="admin-field-group">
+                      <label className="admin-label">
+                        {heroForm.heroMediaType === 'video' ? 'Active Video URL' : 'Active Banner Image URL'}
+                      </label>
+                      <input
+                        type="text"
+                        placeholder={heroForm.heroMediaType === 'video' ? 'https://... or /vedios/...' : 'https://... image URL'}
+                        value={heroForm.heroMediaType === 'video' ? heroForm.heroVideoUrl : heroForm.heroImageUrl}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setHeroForm(prev =>
+                            prev.heroMediaType === 'video'
+                              ? { ...prev, heroVideoUrl: val }
+                              : { ...prev, heroImageUrl: val }
+                          );
+                        }}
+                        className="admin-text-input"
+                      />
+                    </div>
+                  </div>
+
+                  <button type="submit" className="admin-btn-primary" style={{ padding: '12px 24px' }}>
+                    <Save size={16} /> Save &amp; Publish Hero Media to Database
+                  </button>
+                </form>
+              )}
+
+              {/* ============================================================== */}
+              {/* TAB 4: STOREFRONT SECTIONS & COPY                              */}
               {/* ============================================================== */}
               {activeTab === 'sections' && (
                 <form onSubmit={handleSaveSettings} className="admin-settings-form">
                   <div className="admin-section-block">
-                    <h4>🔥 "Hot Items" Section Controls</h4>
+                    <h4>"Hot Items" Section Controls</h4>
                     <p>Customize the headline and description above your Hot Drops grid.</p>
-                    
+
                     <div className="admin-field-group">
                       <label className="admin-label">Section Title</label>
                       <input
@@ -1314,9 +1692,9 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                   </div>
 
                   <div className="admin-section-block">
-                    <h4>👑 "Best Sellers / Hall of Fame" Section Controls</h4>
-                    <p>Customize the headline and description above your all-time customer favorites.</p>
-                    
+                    <h4>"Best Sellers / Hall of Fame" Section Controls</h4>
+                    <p>Customize the headline above your all-time customer favorites.</p>
+
                     <div className="admin-field-group">
                       <label className="admin-label">Section Title</label>
                       <input
@@ -1326,21 +1704,12 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                         className="admin-text-input"
                       />
                     </div>
-                    <div className="admin-field-group">
-                      <label className="admin-label">Section Subtitle</label>
-                      <textarea
-                        rows={2}
-                        value={settingsForm.bestsellerSectionSubtitle}
-                        onChange={(e) => setSettingsForm(prev => ({ ...prev, bestsellerSectionSubtitle: e.target.value }))}
-                        className="admin-text-input"
-                      />
-                    </div>
                   </div>
 
                   <div className="admin-section-block">
-                    <h4>🌀 "Category Story Orbs" Section Controls</h4>
+                    <h4>"Category Story Orbs" Section Controls</h4>
                     <p>Customize the headline and description above the auto-scrolling category bubbles.</p>
-                    
+
                     <div className="admin-field-group">
                       <label className="admin-label">Section Title</label>
                       <input
@@ -1362,26 +1731,8 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                   </div>
 
                   <div className="admin-section-block">
-                    <h4>⚡ Hero Banner & Sliding Marquee</h4>
-                    
-                    <div className="admin-field-group">
-                      <label className="admin-label">Hero Title (Use newline for second line)</label>
-                      <textarea
-                        rows={2}
-                        value={settingsForm.heroTitle}
-                        onChange={(e) => setSettingsForm(prev => ({ ...prev, heroTitle: e.target.value }))}
-                        className="admin-text-input"
-                      />
-                    </div>
-                    <div className="admin-field-group">
-                      <label className="admin-label">Hero Subtitle</label>
-                      <textarea
-                        rows={2}
-                        value={settingsForm.heroSubtitle}
-                        onChange={(e) => setSettingsForm(prev => ({ ...prev, heroSubtitle: e.target.value }))}
-                        className="admin-text-input"
-                      />
-                    </div>
+                    <h4>Sliding Marquee Promo Ticker</h4>
+
                     <div className="admin-field-group">
                       <label className="admin-label">Sliding Marquee Promo Items (Separated by comma)</label>
                       <input
@@ -1400,12 +1751,12 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
               )}
 
               {/* ============================================================== */}
-              {/* TAB 4: PRICING, SHIPPING & CONTACT                             */}
+              {/* TAB 5: PRICING, SHIPPING & CONTACT                             */}
               {/* ============================================================== */}
               {activeTab === 'pricing' && (
                 <form onSubmit={handleSaveSettings} className="admin-settings-form">
                   <div className="admin-section-block">
-                    <h4>🏷️ Pricing Thresholds & Mystery Upgrades</h4>
+                    <h4>Pricing Thresholds &amp; Mystery Upgrades</h4>
                     <p>Adjust the free shipping threshold and the cart drawer mystery upsell prices.</p>
 
                     <div className="admin-form-row three-col">
@@ -1440,8 +1791,8 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                   </div>
 
                   <div className="admin-section-block">
-                    <h4>📞 Brand Contact & Footer Info</h4>
-                    <p>Customer support contact details shown in the footer and checkout modal.</p>
+                    <h4>Brand Contact &amp; Footer Info</h4>
+                    <p>Customer support contact details shown in the footer.</p>
 
                     <div className="admin-form-row two-col">
                       <div className="admin-field-group">
@@ -1476,34 +1827,85 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                   </div>
 
                   <button type="submit" className="admin-btn-primary" style={{ padding: '12px 24px' }}>
-                    <Save size={16} /> Save Pricing & Contact Settings
+                    <Save size={16} /> Save Pricing &amp; Contact Settings
                   </button>
                 </form>
               )}
 
               {/* ============================================================== */}
-              {/* TAB 5: BACKUP, RESTORE & CLOUD                                 */}
+              {/* TAB 6: DB & CLOUDFLARE R2 DIAGNOSTICS                          */}
               {/* ============================================================== */}
               {activeTab === 'cloud' && (
                 <div className="admin-settings-form">
-                  
-                  {/* Database Status */}
+                  {/* Firestore Database Status */}
                   <div className="admin-section-block">
-                    <h4>☁️ Cloud Connection & Status</h4>
-                    {isFirebaseConfigured ? (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                      <div>
+                        <h4>1. Firebase Firestore Database</h4>
+                        <p style={{ margin: 0 }}>Stores products, storefront settings, hero config, and live WhatsApp orders.</p>
+                      </div>
+                      <button type="button" onClick={runDiagnostics} className="admin-btn-ghost">
+                        <RefreshCw size={14} /> Re-check
+                      </button>
+                    </div>
+
+                    {isFirebaseConfigured && firestoreCheck.ok ? (
                       <div className="admin-alert-box success">
                         <Check size={18} />
                         <div>
-                          <strong>Firebase Cloud Firestore is Active!</strong>
-                          <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem' }}>Every product, price change, and order placed writes live to your Firestore cloud instance.</p>
+                          <strong>Firebase Cloud Firestore is Active ({firestoreCheck.message})</strong>
+                          <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem' }}>
+                            Every product, hero media update, setting, and checkout order writes live to Firestore.
+                          </p>
                         </div>
                       </div>
                     ) : (
                       <div className="admin-alert-box warning">
                         <AlertCircle size={18} />
                         <div>
-                          <strong>Operating in High-Reliability Local Storage Mode.</strong>
-                          <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem' }}>Changes persist in this browser. You can export a JSON backup at any time or connect Firebase keys in `src/firebase.js`.</p>
+                          <strong>Firestore Warning / Local Storage Fallback</strong>
+                          <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem' }}>
+                            {firestoreCheck.message}. Changes are saved locally in browser storage until Firestore rules/connection allow writes.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Cloudflare R2 Status */}
+                  <div className="admin-section-block">
+                    <h4>2. Cloudflare R2 Object Storage (Media CDN)</h4>
+                    <p>Stores uploaded sticker artwork and full-HD Hero `.mp4` videos cleanly outside Firestore’s 1 MB document limit.</p>
+
+                    {r2Status.configured ? (
+                      <div className="admin-alert-box success">
+                        <Check size={18} />
+                        <div>
+                          <strong>Cloudflare R2 Connected! (Bucket: {r2Status.bucket})</strong>
+                          <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem' }}>
+                            Public CDN URL: <code>{r2Status.publicUrl}</code>
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="admin-alert-box warning" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+                        <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+                          <AlertCircle size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
+                          <div>
+                            <strong>R2 Presign API Ready — Add Your 5 Environment Variables in Vercel</strong>
+                            <p style={{ margin: '4px 0 0 0', fontSize: '0.75rem' }}>
+                              {r2Status.missing && r2Status.missing.length > 0
+                                ? `Missing in Vercel: ${r2Status.missing.join(', ')}`
+                                : 'R2 keys are not configured yet (image uploads fall back to compressed Data URLs; videos need R2 keys or a hosted URL).'}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="admin-r2-setup-box">
+                          <div><strong>Step A — Add to Vercel Project Settings → Environment Variables:</strong></div>
+                          <code>R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, R2_PUBLIC_URL</code>
+                          <div style={{ marginTop: '8px' }}><strong>Step B — Add CORS Policy in Cloudflare R2 Bucket Settings:</strong></div>
+                          <code>{`[{"AllowedOrigins":["https://kenyak.vercel.app","http://localhost:5173"],"AllowedMethods":["PUT","GET","HEAD"],"AllowedHeaders":["*"]}]`}</code>
                         </div>
                       </div>
                     )}
@@ -1511,16 +1913,16 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
 
                   {/* 1-Click Backup & Restore */}
                   <div className="admin-section-block">
-                    <h4>📥 Full Catalog Backup & Migration</h4>
-                    <p>Export your full database to a JSON file or restore from a previously exported backup.</p>
+                    <h4>3. Full Catalog Backup &amp; Firestore Sync</h4>
+                    <p>Export your full catalog + orders to JSON, restore a backup, or push local items straight to Firestore.</p>
 
                     <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '12px' }}>
                       <button onClick={handleExportJSON} className="admin-btn-primary">
-                        <Download size={16} /> Download Catalog Backup (.json)
+                        <Download size={16} /> Download Backup (.json)
                       </button>
 
                       <button onClick={() => jsonImportRef.current?.click()} className="admin-btn-secondary">
-                        <Upload size={16} /> Restore from Backup (.json)
+                        <Upload size={16} /> Restore Backup (.json)
                       </button>
                       <input
                         type="file"
@@ -1530,25 +1932,19 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                         style={{ display: 'none' }}
                       />
 
+                      <button
+                        onClick={handleBootstrapFirestore}
+                        disabled={!isFirebaseConfigured}
+                        className="admin-btn-secondary"
+                        style={{ opacity: isFirebaseConfigured ? 1 : 0.5 }}
+                      >
+                        <CloudLightning size={16} /> Sync Catalog &amp; Settings to Firestore
+                      </button>
+
                       <button onClick={handleResetToDefault} className="admin-btn-ghost" style={{ color: '#f87171' }}>
                         <RefreshCw size={14} /> Reset to Factory 54 Stickers
                       </button>
                     </div>
-                  </div>
-
-                  {/* Firestore Cloud Bootstrap */}
-                  <div className="admin-section-block">
-                    <h4>⚡ Cloud Database Initialization</h4>
-                    <p>Upload current products and site configuration to your Firebase Firestore cloud database in one click.</p>
-                    
-                    <button 
-                      onClick={handleBootstrapFirestore} 
-                      disabled={!isFirebaseConfigured}
-                      className="admin-btn-secondary"
-                      style={{ opacity: isFirebaseConfigured ? 1 : 0.5, marginTop: '8px' }}
-                    >
-                      <CloudLightning size={16} /> Sync Current Products to Firestore
-                    </button>
 
                     {syncLogs.length > 0 && (
                       <div className="admin-sync-console">
@@ -1558,14 +1954,11 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                       </div>
                     )}
                   </div>
-
                 </div>
               )}
-
             </div>
           </div>
         )}
-
       </div>
     </div>
   );

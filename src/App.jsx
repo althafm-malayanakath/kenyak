@@ -54,6 +54,10 @@ export default function App() {
   const [siteSettings, setSiteSettings] = useState({
     heroTitle: "STICK. WEAR. \nEXPRESS YOURSELF",
     heroSubtitle: "Customize your laptop, water bottle, helmet, or smartphone with waterproof, scratch-resistant vinyl decals. Starting at just ₹29! Over 10 Lakh happy customers.",
+    heroMediaType: "video",
+    heroVideoUrl: "/vedios/WhatsApp Video 2026-07-13 at 9.11.02 PM.mp4",
+    heroImageUrl: "",
+    heroOverlayOpacity: 0.15,
     marqueeText: ["⚡ WATERPROOF VINYL STICKERS", "🔥 5000+ PREMIUM DESIGNS", "🚛 FREE SHIPPING OVER ₹199", "💥 BUY 4 GET 1 FREE"],
     contactEmail: "wecare@kenyak.xyz",
     contactPhone: "+91 75062 32907",
@@ -108,11 +112,11 @@ export default function App() {
         console.error("Firestore products connection error:", error);
       });
 
-      // 2. Live Sync Settings config
+      // 2. Live Sync Settings config (merge with defaults for newly introduced fields)
       const docRef = doc(db, 'settings', 'config');
       const unsubscribeSettings = onSnapshot(docRef, (snapshot) => {
         if (snapshot.exists()) {
-          setSiteSettings(snapshot.data());
+          setSiteSettings(prev => ({ ...prev, ...snapshot.data() }));
         }
       });
 
@@ -131,7 +135,7 @@ export default function App() {
 
       const savedSettings = localStorage.getItem('kenyak_settings');
       if (savedSettings) {
-        setSiteSettings(JSON.parse(savedSettings));
+        setSiteSettings(prev => ({ ...prev, ...JSON.parse(savedSettings) }));
       }
     }
   }, []);
@@ -442,7 +446,10 @@ export default function App() {
         title={siteSettings.heroTitle}
         subtitle={siteSettings.heroSubtitle}
         marqueeText={siteSettings.marqueeText}
-        mysteryStickerPrice={siteSettings.mysteryStickerPrice}
+        heroMediaType={siteSettings.heroMediaType}
+        heroVideoUrl={siteSettings.heroVideoUrl}
+        heroImageUrl={siteSettings.heroImageUrl}
+        heroOverlayOpacity={siteSettings.heroOverlayOpacity}
       />
 
       {/* 1. HOT ITEMS / TRENDING DROPS */}

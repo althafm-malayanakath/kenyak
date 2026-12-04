@@ -3829,6 +3829,12 @@ textarea.input-field {
   border: 1px solid #0284c7;
 }
 
+.admin-toast.error {
+  background: #7f1d1d;
+  color: #fecaca;
+  border: 1px solid #ef4444;
+}
+
 /* Header */
 .admin-header {
   padding: 18px 24px;
@@ -5545,6 +5551,213 @@ textarea.input-field {
     min-width: 240px;
   }
 }
+
+/* ==========================================================================
+   ADMIN PANEL UPGRADES (KPI STRIP, HERO MEDIA MANAGER, R2 DIAGNOSTICS)
+   ========================================================================== */
+
+.admin-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  padding: 14px 20px;
+  background: #0c0c0e;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+@media (min-width: 768px) {
+  .admin-kpi-strip {
+    grid-template-columns: repeat(4, 1fr);
+    padding: 14px 24px;
+  }
+}
+
+.admin-kpi-card {
+  background: #141418;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  color: #ffffff;
+}
+
+.admin-kpi-card:hover {
+  border-color: rgba(255, 255, 255, 0.35);
+  background: #1a1a20;
+  transform: translateY(-1px);
+}
+
+.admin-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #a1a1aa;
+  margin-bottom: 4px;
+}
+
+.admin-kpi-val {
+  font-family: var(--font-heading);
+  font-size: 1.2rem;
+  font-weight: 900;
+  color: #ffffff;
+  line-height: 1.2;
+}
+
+.admin-kpi-sub {
+  font-size: 0.68rem;
+  color: #71717a;
+  margin-top: 2px;
+}
+
+.admin-mini-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e4e4e7;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.admin-mini-copy-btn:hover {
+  background: #ffffff;
+  color: #000000;
+}
+
+/* Hero Media Manager */
+.admin-hero-mode-switch {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.admin-hero-mode-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  background: #141418;
+  border: 1.5px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  color: #a1a1aa;
+  font-family: var(--font-heading);
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.admin-hero-mode-btn.active {
+  background: #ffffff;
+  color: #000000;
+  border-color: #ffffff;
+}
+
+.admin-hero-preview-box {
+  position: relative;
+  width: 100%;
+  height: 220px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  background: #000000;
+}
+
+.admin-hero-preview-media {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.admin-hero-preview-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  text-align: center;
+  font-size: 0.82rem;
+  color: #71717a;
+}
+
+.admin-hero-preview-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.admin-hero-preview-ui {
+  position: absolute;
+  inset: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+}
+
+.admin-hero-preview-badge {
+  align-self: flex-start;
+  background: rgba(0, 0, 0, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #ffffff;
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.admin-hero-preview-cta-pill {
+  background: #000000;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  font-family: var(--font-heading);
+  font-size: 0.75rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  padding: 7px 14px;
+  border-radius: 6px;
+}
+
+.admin-r2-setup-box {
+  margin-top: 10px;
+  background: #09090b;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 0.72rem;
+  color: #e4e4e7;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-r2-setup-box code {
+  display: block;
+  background: #18181b;
+  padding: 6px 8px;
+  border-radius: 4px;
+  color: #ffffff;
+  font-size: 0.68rem;
+  overflow-x: auto;
+  word-break: break-all;
+}
+
 
 
 
