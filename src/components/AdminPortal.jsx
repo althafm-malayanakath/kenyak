@@ -328,15 +328,15 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
     setProductForm({
       id: '',
       name: '',
-      price: 39,
-      compareAtPrice: 79,
+      price: 15,
+      compareAtPrice: 30,
       category: 'tech',
       isBestSeller: false,
       rating: 4.9,
       reviewCount: 30,
       badge: 'NEW',
       badgeColor: 'yellow',
-      image: '/stickers/' + (stickerImages[0] || 'WhatsApp Image 2026-07-13 at 3.25.11 PM (1).jpeg'),
+      image: '/stickers/' + (stickerImages[0] || 'sticker-001.jpg'),
       description: 'Ultra-durable die-cut vinyl waterproof sticker.',
       featuresText: '100% Waterproof Vinyl\nScratch & UV Resistant\nResidue-free removal'
     });
@@ -636,6 +636,23 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
     showToast('Catalog backup downloaded!');
   };
 
+  // Helper to commit products to Firestore in <=400 op batches (Firestore limit is 500 per batch)
+  const commitProductsInChunks = async (itemsToSave, settingsDoc = null) => {
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < itemsToSave.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      const chunk = itemsToSave.slice(i, i + CHUNK_SIZE);
+      chunk.forEach(p => {
+        const docRef = doc(collection(db, 'products'), String(p.id));
+        batch.set(docRef, p);
+      });
+      if (i === 0 && settingsDoc) {
+        batch.set(doc(db, 'settings', 'config'), settingsDoc);
+      }
+      await batch.commit();
+    }
+  };
+
   // JSON Import / Restore
   const handleImportJSON = (e) => {
     const file = e.target.files[0];
@@ -657,15 +674,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
           }
 
           if (isFirebaseConfigured && db) {
-            const batch = writeBatch(db);
-            data.products.forEach(p => {
-              const docRef = doc(collection(db, 'products'), String(p.id));
-              batch.set(docRef, p);
-            });
-            if (data.settings) {
-              batch.set(doc(db, 'settings', 'config'), data.settings);
-            }
-            await batch.commit();
+            await commitProductsInChunks(data.products, data.settings || null);
           }
 
           showToast('Backup restored & synced!');
@@ -679,27 +688,22 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
     reader.readAsText(file);
   };
 
-  // Reset to Factory Default 54 Stickers
+  // Reset to Factory Default Catalog
   const handleResetToDefault = async () => {
-    if (!confirm('Reset catalog back to the original 54 stock stickers? Custom added stickers will be cleared.')) return;
+    if (!confirm(`Reset catalog back to the original ${PRODUCTS.length} stock stickers? Custom added stickers will be cleared.`)) return;
 
     setLocalProducts(PRODUCTS);
     localStorage.setItem('kenyak_products', JSON.stringify(PRODUCTS));
 
     if (isFirebaseConfigured && db) {
       try {
-        const batch = writeBatch(db);
-        PRODUCTS.forEach(p => {
-          const docRef = doc(collection(db, 'products'), String(p.id));
-          batch.set(docRef, p);
-        });
-        await batch.commit();
+        await commitProductsInChunks(PRODUCTS);
       } catch (e) {
         showToast('Firestore reset warning: ' + e.message, 'error');
       }
     }
 
-    showToast('Catalog restored to factory defaults (54 stickers)!');
+    showToast(`Catalog restored to factory defaults (${PRODUCTS.length} stickers)!`);
   };
 
   // Bootstrap Cloud Firestore
@@ -708,19 +712,13 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
       showToast('Firebase is not connected in src/firebase.js.', 'error');
       return;
     }
-    if (!confirm('Upload current catalog of products and settings to Firestore?')) return;
+    if (!confirm(`Upload current catalog (${localProducts.length} items) and settings to Firestore?`)) return;
 
     setSyncLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] Syncing ${localProducts.length} items & settings to Firestore...`]);
 
     try {
-      const batch = writeBatch(db);
-      localProducts.forEach(p => {
-        const docRef = doc(collection(db, 'products'), String(p.id));
-        batch.set(docRef, p);
-      });
-      batch.set(doc(db, 'settings', 'config'), siteSettings);
-      await batch.commit();
-      setSyncLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ✅ Firestore write successful!`]);
+      await commitProductsInChunks(localProducts, siteSettings);
+      setSyncLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ✅ Firestore write successful (${localProducts.length} items)!`]);
       showToast('Firestore synced cleanly!');
     } catch (err) {
       setSyncLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ❌ Error: ${err.message}`]);
@@ -1921,7 +1919,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                       </button>
 
                       <button onClick={handleResetToDefault} className="admin-btn-ghost" style={{ color: '#f87171' }}>
-                        <RefreshCw size={14} /> Reset to Factory 54 Stickers
+                        <RefreshCw size={14} /> Reset to Factory Catalog ({PRODUCTS.length})
                       </button>
                     </div>
 

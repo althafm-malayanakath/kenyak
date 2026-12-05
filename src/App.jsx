@@ -26,6 +26,7 @@ export default function App() {
   // Search & Filter state
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [visibleCount, setVisibleCount] = useState(24);
 
   // Modal/Drawer controls
   const [isCartOpen, setIsCartOpen] = useState(false);
@@ -53,7 +54,7 @@ export default function App() {
   // Dynamic Site Settings State
   const [siteSettings, setSiteSettings] = useState({
     heroTitle: "STICK. WEAR. \nEXPRESS YOURSELF",
-    heroSubtitle: "Customize your laptop, water bottle, helmet, or smartphone with waterproof, scratch-resistant vinyl decals. Starting at just ₹29! Over 10 Lakh happy customers.",
+    heroSubtitle: "Customize your laptop, water bottle, helmet, or smartphone with waterproof, scratch-resistant vinyl decals. Starting at just ₹10! Over 10 Lakh happy customers.",
     heroMediaType: "video",
     heroVideoUrl: "/vedios/WhatsApp Video 2026-07-13 at 9.11.02 PM.mp4",
     heroImageUrl: "",
@@ -163,37 +164,37 @@ export default function App() {
       id: 'all',
       title: 'All Designs',
       accentColor: '#000000',
-      previewImage: '/stickers/WhatsApp Image 2026-07-13 at 3.25.11 PM (1).jpeg'
+      previewImage: products[0]?.image || '/stickers/sticker-001.jpg'
     },
     {
       id: 'tech',
       title: 'Tech & Dev',
       accentColor: '#000000',
-      previewImage: products.find(p => p.category === 'tech')?.image || '/stickers/WhatsApp Image 2026-07-13 at 3.27.41 PM.jpeg'
+      previewImage: products.find(p => p.category === 'tech')?.image || '/stickers/sticker-015.jpg'
     },
     {
       id: 'anime',
       title: 'Anime & Waifu',
       accentColor: '#000000',
-      previewImage: products.find(p => p.category === 'anime')?.image || '/stickers/WhatsApp Image 2026-07-13 at 3.25.11 PM.jpeg'
+      previewImage: products.find(p => p.category === 'anime')?.image || '/stickers/sticker-005.jpg'
     },
     {
       id: 'meme',
       title: 'Pop Memes',
       accentColor: '#000000',
-      previewImage: products.find(p => p.category === 'meme')?.image || '/stickers/WhatsApp Image 2026-07-13 at 3.28.24 PM.jpeg'
+      previewImage: products.find(p => p.category === 'meme')?.image || '/stickers/sticker-012.jpg'
     },
     {
       id: 'skins',
       title: 'Laptop Skins',
       accentColor: '#000000',
-      previewImage: products.find(p => p.category === 'skins')?.image || '/stickers/WhatsApp Image 2026-07-13 at 3.28.32 PM.jpeg'
+      previewImage: products.find(p => p.category === 'skins')?.image || '/stickers/sticker-001.jpg'
     },
     {
       id: 'bumper',
       title: 'Reflective Decals',
       accentColor: '#000000',
-      previewImage: products.find(p => p.category === 'bumper')?.image || '/stickers/WhatsApp Image 2026-07-13 at 3.28.44 PM.jpeg'
+      previewImage: products.find(p => p.category === 'bumper')?.image || '/stickers/sticker-010.jpg'
     }
   ];
 
@@ -415,6 +416,11 @@ export default function App() {
     handleClearPlayground();
   };
 
+  // Reset pagination whenever filters or search change
+  useEffect(() => {
+    setVisibleCount(24);
+  }, [searchTerm, selectedCategory]);
+
   // Filtered product listing
   const filteredProducts = products.filter((product) => {
     const matchesSearch =
@@ -423,6 +429,9 @@ export default function App() {
     const matchesCategory = selectedCategory === 'all' || product.category === selectedCategory;
     return matchesSearch && matchesCategory;
   });
+
+  const displayedProducts = filteredProducts.slice(0, visibleCount);
+  const hasMoreProducts = visibleCount < filteredProducts.length;
 
   // Navigation scroll assists
   const scrollToSection = (id) => {
@@ -658,16 +667,44 @@ export default function App() {
               </button>
             </div>
           ) : (
-            <div className="products-grid">
-              {filteredProducts.map((product) => (
-                <ProductCard
-                  key={product.id}
-                  product={product}
-                  onAddToCart={handleAddToCart}
-                  onSelectProduct={setSelectedProduct}
-                />
-              ))}
-            </div>
+            <>
+              <div className="products-grid">
+                {displayedProducts.map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    onAddToCart={handleAddToCart}
+                    onSelectProduct={setSelectedProduct}
+                  />
+                ))}
+              </div>
+
+              {/* Load More Pagination Bar */}
+              <div className="catalog-pagination-bar">
+                <span className="catalog-pagination-meta">
+                  Showing <strong>{displayedProducts.length}</strong> of <strong>{filteredProducts.length}</strong> stickers
+                </span>
+
+                {hasMoreProducts && (
+                  <div className="catalog-pagination-actions">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCount((prev) => prev + 24)}
+                      className="btn-bw-primary"
+                    >
+                      Load More Stickers (+{Math.min(24, filteredProducts.length - visibleCount)})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCount(filteredProducts.length)}
+                      className="btn-bw-secondary"
+                    >
+                      Show All ({filteredProducts.length})
+                    </button>
+                  </div>
+                )}
+              </div>
+            </>
           )}
 
         </div>
