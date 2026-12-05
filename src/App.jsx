@@ -889,7 +889,6 @@ export default function App() {
               <li><button onClick={() => scrollToSection('categories-section')}>Explore Collections</button></li>
               <li><button onClick={() => scrollToSection('top-sellers-section')}>The Hall of Fame</button></li>
               <li><button onClick={() => scrollToSection('shop-section')}>Shop All Stickers</button></li>
-              <li><button onClick={() => setIsAdminOpen(true)} style={{ color: 'var(--neon-yellow)', fontWeight: 'bold' }}>🔐 Admin Portal</button></li>
               <li><a href="#">Support & Returns</a></li>
               <li><a href="#">Order Tracking</a></li>
             </ul>
