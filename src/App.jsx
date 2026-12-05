@@ -4,7 +4,7 @@ import Hero from './components/Hero';
 import ProductCard from './components/ProductCard';
 import Logo from './components/Logo';
 import { PRODUCTS } from './data/products';
-import { Mail, Instagram, Twitter, Phone, Flame, Sparkles, ArrowRight, ChevronRight, ChevronLeft, Crown } from 'lucide-react';
+import { Mail, Instagram, Twitter, Phone, Flame, Sparkles, ArrowRight, ChevronRight, ChevronLeft, Crown, Check } from 'lucide-react';
 
 const CartDrawer = lazy(() => import('./components/CartDrawer'));
 const CheckoutModal = lazy(() => import('./components/CheckoutModal'));
@@ -34,6 +34,8 @@ export default function App() {
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
+  const [addedToast, setAddedToast] = useState(null);
+  const toastTimerRef = useRef(null);
   const [lastFooterClick, setLastFooterClick] = useState(0);
   const [clickCount, setClickCount] = useState(0);
 
@@ -392,7 +394,7 @@ export default function App() {
     };
   }, []);
 
-  // Cart operations
+  // Cart operations (shows subtle toast without auto-opening Cart Drawer)
   const handleAddToCart = (product, quantityToAdd = 1) => {
     setCart((prevCart) => {
       const existingItem = prevCart.find((item) => item.id === product.id);
@@ -403,8 +405,12 @@ export default function App() {
       }
       return [...prevCart, { ...product, quantity: quantityToAdd }];
     });
-    // Open cart drawer on successful add for immediate feedback
-    setIsCartOpen(true);
+
+    setAddedToast({ name: product.name, qty: quantityToAdd });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setAddedToast(null);
+    }, 2400);
   };
 
   const handleUpdateQuantity = (itemId, quantity) => {
@@ -772,6 +778,29 @@ export default function App() {
 
         </div>
       </section>
+
+      {/* Non-intrusive Add-to-Bag Pill Toast */}
+      {addedToast && (
+        <div className="cart-added-toast" role="status" aria-live="polite">
+          <span className="cart-added-toast-icon">
+            <Check size={13} strokeWidth={3} />
+          </span>
+          <span className="cart-added-toast-text">
+            Added {addedToast.qty > 1 ? `${addedToast.qty}× ` : ''}
+            <strong>{addedToast.name}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setAddedToast(null);
+              setIsCartOpen(true);
+            }}
+            className="cart-added-toast-btn"
+          >
+            View Bag
+          </button>
+        </div>
+      )}
 
       {/* Lazy-Loaded Modals & Admin Portal (Code-split out of initial bundle) */}
       <Suspense fallback={null}>
