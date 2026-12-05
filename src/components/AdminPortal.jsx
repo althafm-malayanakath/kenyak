@@ -4,12 +4,11 @@ import {
   Upload, Search, Database, CloudLightning, Package,
   ShoppingCart, Layers, Settings, Check, AlertCircle,
   Download, RefreshCw, Flame, Crown, Film, Image as ImageIcon,
-  Phone, MapPin, Truck, Sliders, HardDrive, IndianRupee
+  Phone, MapPin, Truck, Sliders, IndianRupee
 } from 'lucide-react';
 import { db, isFirebaseConfigured } from '../firebase';
 import { collection, doc, setDoc, updateDoc, deleteDoc, getDocs, onSnapshot, writeBatch } from 'firebase/firestore';
 import { PRODUCTS } from '../data/products';
-import { uploadMediaAsset, checkR2Status } from '../utils/r2Upload';
 
 const STOCK_HERO_VIDEOS = [
   {
@@ -21,6 +20,39 @@ const STOCK_HERO_VIDEOS = [
     url: '/vedios/WhatsApp Video 2026-07-13 at 9.11.03 PM.mp4'
   }
 ];
+
+function compressImageToDataUrl(file, maxDim = 800) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        let width = img.width;
+        let height = img.height;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        const isPng = file.type === 'image/png';
+        resolve(canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.85));
+      };
+      img.onerror = () => resolve(reader.result);
+      img.src = e.target.result;
+    };
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.readAsDataURL(file);
+  });
+}
 
 export default function AdminPortal({ isOpen, onClose, localProducts, setLocalProducts, siteSettings, setSiteSettings }) {
   // Session Authentication
@@ -102,9 +134,11 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
     categoriesSectionSubtitle: ''
   });
 
-  // Cloud & R2 Diagnostics State
-  const [r2Status, setR2Status] = useState({ checked: false, configured: false, missing: [], bucket: null, publicUrl: null });
-  const [firestoreCheck, setFirestoreCheck] = useState({ ok: isFirebaseConfigured, message: isFirebaseConfigured ? 'Connected' : 'Not configured' });
+  // Cloud Firestore Diagnostics State
+  const [firestoreCheck, setFirestoreCheck] = useState({
+    ok: isFirebaseConfigured,
+    message: isFirebaseConfigured ? 'Connected' : 'Not configured'
+  });
   const [syncLogs, setSyncLogs] = useState([]);
 
   const fileInputRef = useRef(null);
@@ -189,9 +223,6 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
   }, [isOpen, isAuthorized]);
 
   const runDiagnostics = async () => {
-    const r2 = await checkR2Status();
-    setR2Status({ checked: true, ...r2 });
-
     if (isFirebaseConfigured && db) {
       try {
         await getDocs(collection(db, 'products'));
@@ -224,50 +255,51 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
     showToast('Logged out of Admin Portal', 'info');
   };
 
-  // Sticker Image Upload (R2 first -> compressed Canvas fallback)
+  // Sticker Image Upload & Optimization (stored cleanly in Firestore / LocalStorage)
   const handleImageFile = async (file) => {
     if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('Please select an image file (PNG, JPG, WebP).', 'error');
+      return;
+    }
     setUploading(true);
-    setUploadProgress(10);
+    setUploadProgress(35);
     try {
-      const result = await uploadMediaAsset(file, 'stickers', setUploadProgress);
-      setProductForm(prev => ({ ...prev, image: result.url }));
-      showToast(result.message, result.storage === 'r2' ? 'success' : 'info');
+      const dataUrl = await compressImageToDataUrl(file, 800);
+      setUploadProgress(100);
+      setProductForm(prev => ({ ...prev, image: dataUrl }));
+      showToast('Image optimized & ready to save!');
     } catch (err) {
       showToast(err.message || 'Image upload failed', 'error');
     } finally {
       setUploading(false);
-      setTimeout(() => setUploadProgress(0), 600);
+      setTimeout(() => setUploadProgress(0), 500);
     }
   };
 
-  // Hero Media Upload (Video / Image -> R2 first, Canvas fallback for images)
-  const handleHeroFileUpload = async (file) => {
+  // Hero Banner Image Upload & Optimization
+  const handleHeroImageFile = async (file) => {
     if (!file) return;
-    const isVideo = file.type.startsWith('video/');
+    if (!file.type.startsWith('image/')) {
+      showToast('Please select an image file for Banner Image mode, or paste an MP4 URL for Video mode.', 'error');
+      return;
+    }
     setHeroUploading(true);
-    setHeroUploadProgress(10);
+    setHeroUploadProgress(35);
     try {
-      const result = await uploadMediaAsset(file, 'hero', setHeroUploadProgress);
-      if (isVideo) {
-        setHeroForm(prev => ({
-          ...prev,
-          heroMediaType: 'video',
-          heroVideoUrl: result.url
-        }));
-      } else {
-        setHeroForm(prev => ({
-          ...prev,
-          heroMediaType: 'image',
-          heroImageUrl: result.url
-        }));
-      }
-      showToast(result.message, result.storage === 'r2' ? 'success' : 'info');
+      const dataUrl = await compressImageToDataUrl(file, 1400);
+      setHeroUploadProgress(100);
+      setHeroForm(prev => ({
+        ...prev,
+        heroMediaType: 'image',
+        heroImageUrl: dataUrl
+      }));
+      showToast('Hero banner image loaded! Click "Save & Publish" to make it live.');
     } catch (err) {
-      showToast(err.message || 'Hero upload failed', 'error');
+      showToast(err.message || 'Banner upload failed', 'error');
     } finally {
       setHeroUploading(false);
-      setTimeout(() => setHeroUploadProgress(0), 600);
+      setTimeout(() => setHeroUploadProgress(0), 500);
     }
   };
 
@@ -512,7 +544,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
   const handleSaveHeroMedia = async (e) => {
     e.preventDefault();
     if (heroForm.heroMediaType === 'video' && !heroForm.heroVideoUrl.trim()) {
-      showToast('Please select, upload, or paste a Hero Video URL.', 'error');
+      showToast('Please select or paste a Hero Video URL.', 'error');
       return;
     }
     if (heroForm.heroMediaType === 'image' && !heroForm.heroImageUrl.trim()) {
@@ -757,11 +789,8 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                 ) : (
                   <span className="admin-status-badge local">LOCAL STORAGE</span>
                 )}
-                <span className={`admin-status-badge ${r2Status.configured ? 'cloud' : 'local'}`}>
-                  {r2Status.configured ? 'R2: CONNECTED' : 'R2: FALLBACK'}
-                </span>
               </div>
-              <p className="admin-subtitle">Manage stickers, incoming WhatsApp orders, hero media &amp; cloud storage</p>
+              <p className="admin-subtitle">Manage stickers, incoming WhatsApp orders, hero media &amp; backups</p>
             </div>
           </div>
 
@@ -855,13 +884,13 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                 className="admin-kpi-card"
               >
                 <div className="admin-kpi-top">
-                  <span>DB &amp; R2</span>
-                  <HardDrive size={14} />
+                  <span>Database</span>
+                  <Database size={14} />
                 </div>
                 <div className="admin-kpi-val" style={{ fontSize: '0.95rem' }}>
-                  {firestoreCheck.ok ? 'DB Ready' : 'DB Issue'} • {r2Status.configured ? 'R2 Ready' : 'R2 Pending'}
+                  {firestoreCheck.ok ? 'Firestore Ready' : 'Check DB'}
                 </div>
-                <div className="admin-kpi-sub">Tap for diagnostics</div>
+                <div className="admin-kpi-sub">Live catalog &amp; orders sync</div>
               </button>
             </div>
 
@@ -915,7 +944,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                 className={`admin-tab-btn ${activeTab === 'cloud' ? 'active' : ''}`}
               >
                 <CloudLightning size={16} />
-                <span>DB &amp; R2</span>
+                <span>Backup &amp; Cloud</span>
               </button>
             </div>
 
@@ -1168,12 +1197,12 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                             </div>
                           </div>
 
-                          {/* Image Selector & R2 Uploader */}
+                          {/* Image Selector & Compressor */}
                           <div className="admin-field-group admin-upload-box">
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                               <label className="admin-label" style={{ margin: 0 }}>Sticker Artwork</label>
                               <span style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
-                                {r2Status.configured ? 'Uploads straight to Cloudflare R2' : 'Fallback image compression active'}
+                                Auto-compressed &amp; saved directly in Firestore
                               </span>
                             </div>
 
@@ -1200,7 +1229,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                                 className="admin-btn-secondary"
                                 disabled={uploading}
                               >
-                                <Upload size={14} /> {uploading ? 'Uploading...' : r2Status.configured ? 'Upload to R2' : 'Upload Image'}
+                                <Upload size={14} /> {uploading ? 'Optimizing...' : 'Upload Image'}
                               </button>
                               <input
                                 type="file"
@@ -1213,7 +1242,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
 
                             <input
                               type="text"
-                              placeholder="Or paste Cloudflare R2 / external image URL..."
+                              placeholder="Or paste direct image URL..."
                               value={productForm.image}
                               onChange={(e) => setProductForm(prev => ({ ...prev, image: e.target.value }))}
                               className="admin-text-input"
@@ -1576,15 +1605,15 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                   {/* Media Upload & Picker */}
                   <div className="admin-section-block">
                     <h4>
-                      {heroForm.heroMediaType === 'video' ? 'Hero Video Source (MP4 / WebM)' : 'Hero Image Source (JPG / PNG / WebP)'}
+                      {heroForm.heroMediaType === 'video' ? 'Hero Video Source (Studio Clips or MP4 URL)' : 'Hero Image Source (Upload or URL)'}
                     </h4>
                     <p>
                       {heroForm.heroMediaType === 'video'
-                        ? 'Upload a new video to Cloudflare R2, pick one of your existing studio clips, or paste any direct MP4 URL.'
-                        : 'Upload a crisp banner image to Cloudflare R2 (or fallback compressed storage) or paste a direct image URL.'}
+                        ? 'Switch between your existing clips in /vedios/ or paste any external MP4 URL.'
+                        : 'Upload a banner image (auto-optimized & saved to Firestore) or paste any direct image URL.'}
                     </p>
 
-                    {heroForm.heroMediaType === 'video' && (
+                    {heroForm.heroMediaType === 'video' ? (
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
                         {STOCK_HERO_VIDEOS.map((clip) => (
                           <button
@@ -1598,36 +1627,26 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                           </button>
                         ))}
                       </div>
+                    ) : (
+                      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                        <button
+                          type="button"
+                          onClick={() => heroFileInputRef.current?.click()}
+                          disabled={heroUploading}
+                          className="admin-btn-secondary"
+                        >
+                          <Upload size={15} />
+                          {heroUploading ? 'Optimizing Image...' : 'Upload Hero Banner Image'}
+                        </button>
+                        <input
+                          type="file"
+                          ref={heroFileInputRef}
+                          accept="image/*"
+                          onChange={(e) => handleHeroImageFile(e.target.files[0])}
+                          style={{ display: 'none' }}
+                        />
+                      </div>
                     )}
-
-                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
-                      <button
-                        type="button"
-                        onClick={() => heroFileInputRef.current?.click()}
-                        disabled={heroUploading}
-                        className="admin-btn-secondary"
-                      >
-                        <Upload size={15} />
-                        {heroUploading
-                          ? 'Uploading...'
-                          : heroForm.heroMediaType === 'video'
-                            ? 'Upload Video to R2 (.mp4 / .webm)'
-                            : 'Upload Banner Image'}
-                      </button>
-                      <input
-                        type="file"
-                        ref={heroFileInputRef}
-                        accept={heroForm.heroMediaType === 'video' ? 'video/mp4,video/webm,video/quicktime' : 'image/*'}
-                        onChange={(e) => handleHeroFileUpload(e.target.files[0])}
-                        style={{ display: 'none' }}
-                      />
-
-                      <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', alignSelf: 'center' }}>
-                        {r2Status.configured
-                          ? 'Cloudflare R2 active — supports full HD videos & images.'
-                          : 'R2 keys not wired in Vercel yet (images fall back cleanly; videos need R2 or an MP4 link).'}
-                      </span>
-                    </div>
 
                     {heroUploading && (
                       <div className="admin-progress-bar" style={{ marginBottom: '12px' }}>
@@ -1833,15 +1852,14 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
               )}
 
               {/* ============================================================== */}
-              {/* TAB 6: DB & CLOUDFLARE R2 DIAGNOSTICS                          */}
+              {/* TAB 6: BACKUP & CLOUD FIRESTORE                                */}
               {/* ============================================================== */}
               {activeTab === 'cloud' && (
                 <div className="admin-settings-form">
-                  {/* Firestore Database Status */}
                   <div className="admin-section-block">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                       <div>
-                        <h4>1. Firebase Firestore Database</h4>
+                        <h4>Firebase Firestore Database</h4>
                         <p style={{ margin: 0 }}>Stores products, storefront settings, hero config, and live WhatsApp orders.</p>
                       </div>
                       <button type="button" onClick={runDiagnostics} className="admin-btn-ghost">
@@ -1855,7 +1873,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                         <div>
                           <strong>Firebase Cloud Firestore is Active ({firestoreCheck.message})</strong>
                           <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem' }}>
-                            Every product, hero media update, setting, and checkout order writes live to Firestore.
+                            All products, compressed custom images, hero media settings, and checkout orders save live to Firestore.
                           </p>
                         </div>
                       </div>
@@ -1872,48 +1890,9 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                     )}
                   </div>
 
-                  {/* Cloudflare R2 Status */}
-                  <div className="admin-section-block">
-                    <h4>2. Cloudflare R2 Object Storage (Media CDN)</h4>
-                    <p>Stores uploaded sticker artwork and full-HD Hero `.mp4` videos cleanly outside Firestore’s 1 MB document limit.</p>
-
-                    {r2Status.configured ? (
-                      <div className="admin-alert-box success">
-                        <Check size={18} />
-                        <div>
-                          <strong>Cloudflare R2 Connected! (Bucket: {r2Status.bucket})</strong>
-                          <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem' }}>
-                            Public CDN URL: <code>{r2Status.publicUrl}</code>
-                          </p>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="admin-alert-box warning" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-                        <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-                          <AlertCircle size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
-                          <div>
-                            <strong>R2 Presign API Ready — Add Your 5 Environment Variables in Vercel</strong>
-                            <p style={{ margin: '4px 0 0 0', fontSize: '0.75rem' }}>
-                              {r2Status.missing && r2Status.missing.length > 0
-                                ? `Missing in Vercel: ${r2Status.missing.join(', ')}`
-                                : 'R2 keys are not configured yet (image uploads fall back to compressed Data URLs; videos need R2 keys or a hosted URL).'}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="admin-r2-setup-box">
-                          <div><strong>Step A — Add to Vercel Project Settings → Environment Variables:</strong></div>
-                          <code>R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, R2_PUBLIC_URL</code>
-                          <div style={{ marginTop: '8px' }}><strong>Step B — Add CORS Policy in Cloudflare R2 Bucket Settings:</strong></div>
-                          <code>{`[{"AllowedOrigins":["https://kenyak.vercel.app","http://localhost:5173"],"AllowedMethods":["PUT","GET","HEAD"],"AllowedHeaders":["*"]}]`}</code>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
                   {/* 1-Click Backup & Restore */}
                   <div className="admin-section-block">
-                    <h4>3. Full Catalog Backup &amp; Firestore Sync</h4>
+                    <h4>Full Catalog Backup &amp; Firestore Sync</h4>
                     <p>Export your full catalog + orders to JSON, restore a backup, or push local items straight to Firestore.</p>
 
                     <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '12px' }}>
