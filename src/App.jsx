@@ -1,17 +1,18 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
 import ProductCard from './components/ProductCard';
-import CartDrawer from './components/CartDrawer';
-import StickerPlayground from './components/StickerPlayground';
-import CheckoutModal from './components/CheckoutModal';
-import ProductDetailModal from './components/ProductDetailModal';
 import Logo from './components/Logo';
-import AdminPortal from './components/AdminPortal';
-import { db, isFirebaseConfigured } from './firebase';
-import { collection, onSnapshot, doc } from 'firebase/firestore';
 import { PRODUCTS } from './data/products';
-import { Mail, Instagram, Twitter, Phone, Flame, Sparkles, ArrowRight, ChevronRight, ChevronLeft, Crown, Zap } from 'lucide-react';
+import { Mail, Instagram, Twitter, Phone, Flame, Sparkles, ArrowRight, ChevronRight, ChevronLeft, Crown } from 'lucide-react';
+
+const CartDrawer = lazy(() => import('./components/CartDrawer'));
+const CheckoutModal = lazy(() => import('./components/CheckoutModal'));
+const ProductDetailModal = lazy(() => import('./components/ProductDetailModal'));
+const AdminPortal = lazy(() => import('./components/AdminPortal'));
+
+const PRODUCTS_CACHE_KEY = 'kenyak_products_v2';
+const SETTINGS_CACHE_KEY = 'kenyak_settings_v2';
 
 export default function App() {
   // Cart state persisted in localStorage
@@ -26,7 +27,7 @@ export default function App() {
   // Search & Filter state
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
-  const [visibleCount, setVisibleCount] = useState(24);
+  const [visibleCount, setVisibleCount] = useState(16);
 
   // Modal/Drawer controls
   const [isCartOpen, setIsCartOpen] = useState(false);
@@ -51,31 +52,47 @@ export default function App() {
     setLastFooterClick(now);
   };
 
-  // Dynamic Site Settings State
-  const [siteSettings, setSiteSettings] = useState({
-    heroTitle: "STICK. WEAR. \nEXPRESS YOURSELF",
-    heroSubtitle: "Customize your laptop, water bottle, helmet, or smartphone with waterproof, scratch-resistant vinyl decals. Starting at just ₹10! Over 10 Lakh happy customers.",
-    heroMediaType: "video",
-    heroVideoUrl: "/vedios/WhatsApp Video 2026-07-13 at 9.11.02 PM.mp4",
-    heroImageUrl: "",
-    heroOverlayOpacity: 0.15,
-    marqueeText: ["⚡ WATERPROOF VINYL STICKERS", "🔥 5000+ PREMIUM DESIGNS", "🚛 FREE SHIPPING OVER ₹199", "💥 BUY 4 GET 1 FREE"],
-    contactEmail: "wecare@kenyak.xyz",
-    contactPhone: "+91 75062 32907",
-    contactAddress: "R.T. Road, Behind Rajshree Cinema, Dahisar East, Mumbai, MH - 400068.",
-    freeShippingThreshold: 199,
-    mysteryStickerPrice: 19,
-    mysteryDecalPrice: 25,
-    hotSectionTitle: "Hot Drops & Viral Picks",
-    hotSectionSubtitle: "High-voltage drops, viral holographic designs & fastest-selling vinyl stickers generating heat.",
-    bestsellerSectionTitle: "The Hall of Fame",
-    bestsellerSectionSubtitle: "Our top-rated, battle-tested waterproof vinyl stickers loved by 1,000+ creators.",
-    categoriesSectionTitle: "Explore Collections",
-    categoriesSectionSubtitle: "Tap a universe to explore handpicked decals engineered for your laptops, bottles & rigs."
+  // Dynamic Site Settings State (initialized instantly from cache or defaults)
+  const [siteSettings, setSiteSettings] = useState(() => {
+    const defaults = {
+      heroTitle: "STICK. WEAR. \nEXPRESS YOURSELF",
+      heroSubtitle: "Customize your laptop, water bottle, helmet, or smartphone with waterproof, scratch-resistant vinyl decals. Starting at just ₹10! Over 10 Lakh happy customers.",
+      heroMediaType: "video",
+      heroVideoUrl: "/vedios/WhatsApp Video 2026-07-13 at 9.11.02 PM.mp4",
+      heroImageUrl: "",
+      heroOverlayOpacity: 0.15,
+      marqueeText: ["⚡ WATERPROOF VINYL STICKERS", "🔥 5000+ PREMIUM DESIGNS", "🚛 FREE SHIPPING OVER ₹199", "💥 BUY 4 GET 1 FREE"],
+      contactEmail: "wecare@kenyak.xyz",
+      contactPhone: "+91 75062 32907",
+      contactAddress: "R.T. Road, Behind Rajshree Cinema, Dahisar East, Mumbai, MH - 400068.",
+      freeShippingThreshold: 199,
+      mysteryStickerPrice: 19,
+      mysteryDecalPrice: 25,
+      hotSectionTitle: "Hot Drops & Viral Picks",
+      hotSectionSubtitle: "High-voltage drops, viral holographic designs & fastest-selling vinyl stickers generating heat.",
+      bestsellerSectionTitle: "The Hall of Fame",
+      bestsellerSectionSubtitle: "Our top-rated, battle-tested waterproof vinyl stickers loved by 1,000+ creators.",
+      categoriesSectionTitle: "Explore Collections",
+      categoriesSectionSubtitle: "Tap a universe to explore handpicked decals engineered for your laptops, bottles & rigs."
+    };
+    try {
+      const cached = localStorage.getItem(SETTINGS_CACHE_KEY) || localStorage.getItem('kenyak_settings');
+      if (cached) return { ...defaults, ...JSON.parse(cached) };
+    } catch { /* ignore */ }
+    return defaults;
   });
 
-  // Dynamic Products List State
-  const [products, setProducts] = useState(PRODUCTS);
+  // Dynamic Products List State (0ms instant load from cache or bundled catalog)
+  const [products, setProducts] = useState(() => {
+    try {
+      const cached = localStorage.getItem(PRODUCTS_CACHE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch { /* ignore */ }
+    return PRODUCTS;
+  });
 
   // Sync cart with localStorage
   useEffect(() => {
@@ -94,59 +111,81 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Sync Products & Settings from Firestore or LocalStorage fallback
+  // Background Stale-While-Revalidate Sync from Firestore (deferred so initial paint is 0ms)
   useEffect(() => {
-    if (isFirebaseConfigured) {
-      // 1. Live Sync Products collection
-      const unsubscribeProducts = onSnapshot(collection(db, 'products'), (snapshot) => {
-        const items = [];
-        snapshot.forEach((doc) => {
-          items.push({ ...doc.data() });
-        });
-        if (items.length > 0) {
+    let cancelled = false;
+
+    const syncFromCloud = async () => {
+      try {
+        const [{ db, isFirebaseConfigured }, { collection, getDocs, getDoc, doc }] = await Promise.all([
+          import('./firebase'),
+          import('firebase/firestore')
+        ]);
+
+        if (!isFirebaseConfigured || !db || cancelled) return;
+
+        const [productsSnap, settingsSnap] = await Promise.all([
+          getDocs(collection(db, 'products')),
+          getDoc(doc(db, 'settings', 'config'))
+        ]);
+
+        if (cancelled) return;
+
+        if (!productsSnap.empty) {
+          const items = productsSnap.docs.map(d => d.data());
           items.sort((a, b) => a.id - b.id);
-          setProducts(items);
-        } else {
-          setProducts(PRODUCTS);
+          const nextJson = JSON.stringify(items);
+          const prevJson = localStorage.getItem(PRODUCTS_CACHE_KEY);
+          if (nextJson !== prevJson) {
+            setProducts(items);
+            try {
+              localStorage.setItem(PRODUCTS_CACHE_KEY, nextJson);
+            } catch { /* quota safe */ }
+          }
         }
-      }, (error) => {
-        console.error("Firestore products connection error:", error);
-      });
 
-      // 2. Live Sync Settings config (merge with defaults for newly introduced fields)
-      const docRef = doc(db, 'settings', 'config');
-      const unsubscribeSettings = onSnapshot(docRef, (snapshot) => {
-        if (snapshot.exists()) {
-          setSiteSettings(prev => ({ ...prev, ...snapshot.data() }));
+        if (settingsSnap.exists()) {
+          const remoteSettings = settingsSnap.data();
+          const nextSettingsJson = JSON.stringify(remoteSettings);
+          const prevSettingsJson = localStorage.getItem(SETTINGS_CACHE_KEY);
+          if (nextSettingsJson !== prevSettingsJson) {
+            setSiteSettings(prev => ({ ...prev, ...remoteSettings }));
+            try {
+              localStorage.setItem(SETTINGS_CACHE_KEY, nextSettingsJson);
+            } catch { /* quota safe */ }
+          }
         }
-      });
+      } catch (err) {
+        console.warn('Background Firestore sync skipped:', err);
+      }
+    };
 
-      return () => {
-        unsubscribeProducts();
-        unsubscribeSettings();
-      };
-    } else {
-      // LocalStorage Fallback sync
-      const savedProducts = localStorage.getItem('kenyak_products');
-      if (savedProducts) {
-        setProducts(JSON.parse(savedProducts));
+    const timer = typeof window.requestIdleCallback === 'function'
+      ? window.requestIdleCallback(() => syncFromCloud(), { timeout: 1200 })
+      : setTimeout(syncFromCloud, 350);
+
+    return () => {
+      cancelled = true;
+      if (typeof window.cancelIdleCallback === 'function' && typeof timer === 'number') {
+        window.cancelIdleCallback(timer);
       } else {
-        setProducts(PRODUCTS);
+        clearTimeout(timer);
       }
-
-      const savedSettings = localStorage.getItem('kenyak_settings');
-      if (savedSettings) {
-        setSiteSettings(prev => ({ ...prev, ...JSON.parse(savedSettings) }));
-      }
-    }
+    };
   }, []);
 
-  // Save changes locally when firebase is not configured
+  // Keep instant local cache synced whenever Admin updates products/settings
   useEffect(() => {
-    if (!isFirebaseConfigured) {
-      localStorage.setItem('kenyak_products', JSON.stringify(products));
-    }
+    try {
+      localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products));
+    } catch { /* ignore */ }
   }, [products]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(siteSettings));
+    } catch { /* ignore */ }
+  }, [siteSettings]);
 
   // Categories list
   const categories = [
@@ -158,8 +197,16 @@ export default function App() {
     { id: 'bumper', label: 'Reflective Bumper' }
   ];
 
-  // Curated category Story Orbs (Clean & Professional Monochrome Aesthetic)
-  const categoryCards = [
+  // Memoized category counts & Story Orbs
+  const categoryCounts = useMemo(() => {
+    const counts = { all: products.length };
+    for (const p of products) {
+      counts[p.category] = (counts[p.category] || 0) + 1;
+    }
+    return counts;
+  }, [products]);
+
+  const categoryCards = useMemo(() => [
     {
       id: 'all',
       title: 'All Designs',
@@ -196,28 +243,34 @@ export default function App() {
       accentColor: '#000000',
       previewImage: products.find(p => p.category === 'bumper')?.image || '/stickers/sticker-010.jpg'
     }
-  ];
+  ], [products]);
 
-  // 1. Hot Items selection (high-hype badges: HOT ITEM, TRENDING, NEW DROP, HOLOGRAPHIC, LIMITED, or top discounts)
-  const hotBadges = ['HOT ITEM', 'TRENDING', 'NEW DROP', 'HOLOGRAPHIC', 'LIMITED', 'LIMITED DROP'];
-  const hotProducts = products
-    .filter(p => hotBadges.includes(p.badge) || (p.badge && p.badge.toLowerCase().includes('hot')) || (p.badge && p.badge.toLowerCase().includes('trend')))
-    .slice(0, 8);
+  // 1. Hot Items selection (memoized)
+  const hotProducts = useMemo(() => {
+    const hotBadges = ['HOT ITEM', 'TRENDING', 'NEW DROP', 'HOLOGRAPHIC', 'LIMITED', 'LIMITED DROP'];
+    const hot = products
+      .filter(p => hotBadges.includes(p.badge) || (p.badge && p.badge.toLowerCase().includes('hot')) || (p.badge && p.badge.toLowerCase().includes('trend')))
+      .slice(0, 8);
 
-  if (hotProducts.length < 4) {
-    const additional = [...products]
-      .filter(p => !hotProducts.some(hp => hp.id === p.id))
-      .sort((a, b) => ((b.compareAtPrice - b.price) / (b.compareAtPrice || 1)) - ((a.compareAtPrice - a.price) / (a.compareAtPrice || 1)))
-      .slice(0, 8 - hotProducts.length);
-    hotProducts.push(...additional);
-  }
+    if (hot.length < 4) {
+      const existingIds = new Set(hot.map(hp => hp.id));
+      const additional = [...products]
+        .filter(p => !existingIds.has(p.id))
+        .sort((a, b) => ((b.compareAtPrice - b.price) / (b.compareAtPrice || 1)) - ((a.compareAtPrice - a.price) / (a.compareAtPrice || 1)))
+        .slice(0, 8 - hot.length);
+      hot.push(...additional);
+    }
+    return hot;
+  }, [products]);
 
-  // 2. Best Sellers selection (isBestSeller items, ensuring distinct picks from hotProducts for maximum variety)
-  const hotIds = new Set(hotProducts.map(p => p.id));
-  const distinctBestSellers = products.filter(p => p.isBestSeller && !hotIds.has(p.id));
-  const topSellers = distinctBestSellers.length >= 4
-    ? distinctBestSellers.slice(0, 8)
-    : products.filter(p => p.isBestSeller).slice(0, 8);
+  // 2. Best Sellers selection (memoized)
+  const topSellers = useMemo(() => {
+    const hotIds = new Set(hotProducts.map(p => p.id));
+    const distinctBestSellers = products.filter(p => p.isBestSeller && !hotIds.has(p.id));
+    return distinctBestSellers.length >= 4
+      ? distinctBestSellers.slice(0, 8)
+      : products.filter(p => p.isBestSeller).slice(0, 8);
+  }, [products, hotProducts]);
 
   const handleCategoryCardClick = (catId) => {
     setSelectedCategory(catId);
@@ -418,19 +471,27 @@ export default function App() {
 
   // Reset pagination whenever filters or search change
   useEffect(() => {
-    setVisibleCount(24);
+    setVisibleCount(16);
   }, [searchTerm, selectedCategory]);
 
-  // Filtered product listing
-  const filteredProducts = products.filter((product) => {
-    const matchesSearch =
-      product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      product.description.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesCategory = selectedCategory === 'all' || product.category === selectedCategory;
-    return matchesSearch && matchesCategory;
-  });
+  // Filtered product listing (memoized)
+  const filteredProducts = useMemo(() => {
+    const q = searchTerm.toLowerCase();
+    return products.filter((product) => {
+      const matchesCategory = selectedCategory === 'all' || product.category === selectedCategory;
+      if (!matchesCategory) return false;
+      if (!q) return true;
+      return (
+        product.name.toLowerCase().includes(q) ||
+        product.description.toLowerCase().includes(q)
+      );
+    });
+  }, [products, searchTerm, selectedCategory]);
 
-  const displayedProducts = filteredProducts.slice(0, visibleCount);
+  const displayedProducts = useMemo(
+    () => filteredProducts.slice(0, visibleCount),
+    [filteredProducts, visibleCount]
+  );
   const hasMoreProducts = visibleCount < filteredProducts.length;
 
   // Navigation scroll assists
@@ -481,10 +542,11 @@ export default function App() {
           </div>
 
           <div className="products-grid hot-items-grid">
-            {hotProducts.map((product) => (
+            {hotProducts.map((product, index) => (
               <ProductCard
                 key={`hot-${product.id}`}
                 product={product}
+                priority={index < 4}
                 onAddToCart={handleAddToCart}
                 onSelectProduct={setSelectedProduct}
               />
@@ -529,9 +591,7 @@ export default function App() {
           >
             <div className="story-orbs-track">
               {[...categoryCards, ...categoryCards, ...categoryCards].map((cat, idx) => {
-                const count = cat.id === 'all' 
-                  ? products.length 
-                  : products.filter(p => p.category === cat.id).length;
+                const count = categoryCounts[cat.id] || 0;
                 const isActive = selectedCategory === cat.id;
 
                 return (
@@ -555,8 +615,11 @@ export default function App() {
                           <img 
                             src={cat.previewImage} 
                             alt={cat.title} 
+                            width="132"
+                            height="132"
                             className="story-sticker-img" 
                             loading="lazy"
+                            decoding="async"
                             draggable={false}
                           />
                         </div>
@@ -710,56 +773,63 @@ export default function App() {
         </div>
       </section>
 
-      {/* Cart Drawer Overlay */}
-      <CartDrawer
-        isOpen={isCartOpen}
-        onClose={() => setIsCartOpen(false)}
-        cart={cart}
-        onUpdateQuantity={handleUpdateQuantity}
-        onRemoveFromCart={handleRemoveFromCart}
-        onAddToCart={handleAddToCart}
-        freeShippingThreshold={siteSettings.freeShippingThreshold}
-        mysteryStickerPrice={siteSettings.mysteryStickerPrice}
-        mysteryDecalPrice={siteSettings.mysteryDecalPrice}
-        onCheckout={() => {
-          setIsCartOpen(false);
-          setIsCheckoutOpen(true);
-        }}
-      />
+      {/* Lazy-Loaded Modals & Admin Portal (Code-split out of initial bundle) */}
+      <Suspense fallback={null}>
+        {isCartOpen && (
+          <CartDrawer
+            isOpen={isCartOpen}
+            onClose={() => setIsCartOpen(false)}
+            cart={cart}
+            onUpdateQuantity={handleUpdateQuantity}
+            onRemoveFromCart={handleRemoveFromCart}
+            onAddToCart={handleAddToCart}
+            freeShippingThreshold={siteSettings.freeShippingThreshold}
+            mysteryStickerPrice={siteSettings.mysteryStickerPrice}
+            mysteryDecalPrice={siteSettings.mysteryDecalPrice}
+            onCheckout={() => {
+              setIsCartOpen(false);
+              setIsCheckoutOpen(true);
+            }}
+          />
+        )}
 
-      {/* Express WhatsApp Checkout Modal */}
-      <CheckoutModal
-        isOpen={isCheckoutOpen}
-        onClose={() => setIsCheckoutOpen(false)}
-        cart={cart}
-        onClearCart={handleClearCart}
-        freeShippingThreshold={siteSettings.freeShippingThreshold}
-      />
+        {isCheckoutOpen && (
+          <CheckoutModal
+            isOpen={isCheckoutOpen}
+            onClose={() => setIsCheckoutOpen(false)}
+            cart={cart}
+            onClearCart={handleClearCart}
+            freeShippingThreshold={siteSettings.freeShippingThreshold}
+          />
+        )}
 
-      {/* Quick-View Sticker Detail Modal */}
-      <ProductDetailModal
-        product={selectedProduct}
-        allProducts={products}
-        onClose={() => setSelectedProduct(null)}
-        onAddToCart={handleAddToCart}
-        onSelectProduct={setSelectedProduct}
-        onViewAll={() => {
-          setSelectedProduct(null);
-          setSelectedCategory('all');
-          setSearchTerm('');
-          setTimeout(() => scrollToSection('shop-section'), 80);
-        }}
-      />
+        {selectedProduct && (
+          <ProductDetailModal
+            product={selectedProduct}
+            allProducts={products}
+            onClose={() => setSelectedProduct(null)}
+            onAddToCart={handleAddToCart}
+            onSelectProduct={setSelectedProduct}
+            onViewAll={() => {
+              setSelectedProduct(null);
+              setSelectedCategory('all');
+              setSearchTerm('');
+              setTimeout(() => scrollToSection('shop-section'), 80);
+            }}
+          />
+        )}
 
-      {/* Admin Portal Dashboard Panel */}
-      <AdminPortal
-        isOpen={isAdminOpen}
-        onClose={() => setIsAdminOpen(false)}
-        localProducts={products}
-        setLocalProducts={setProducts}
-        siteSettings={siteSettings}
-        setSiteSettings={setSiteSettings}
-      />
+        {isAdminOpen && (
+          <AdminPortal
+            isOpen={isAdminOpen}
+            onClose={() => setIsAdminOpen(false)}
+            localProducts={products}
+            setLocalProducts={setProducts}
+            siteSettings={siteSettings}
+            setSiteSettings={setSiteSettings}
+          />
+        )}
+      </Suspense>
 
       {/* Streetwear Footer */}
       <footer className="footer">

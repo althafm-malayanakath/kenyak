@@ -59,6 +59,7 @@ export default function Hero({
           loop
           muted
           playsInline
+          preload="metadata"
           style={{
             position: 'absolute',
             top: 0,

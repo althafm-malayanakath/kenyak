@@ -1,13 +1,13 @@
 import React from 'react';
 import { Star, Plus, Crown } from 'lucide-react';
 
-export default function ProductCard({ product, onAddToCart, onPlaygroundAdd, onSelectProduct, rank }) {
+export default function ProductCard({ product, onAddToCart, onPlaygroundAdd, onSelectProduct, rank, priority = false }) {
   const handleMouseMove = (e) => {
+    if (window.matchMedia && !window.matchMedia('(hover: hover)').matches) return;
     const card = e.currentTarget;
     const box = card.getBoundingClientRect();
     const x = e.clientX - box.left - box.width / 2;
     const y = e.clientY - box.top - box.height / 2;
-    // Cap rotation to 12 degrees
     const rotX = -(y / box.height) * 24;
     const rotY = (x / box.width) * 24;
     card.style.transform = `perspective(600px) rotateX(${rotX}deg) rotateY(${rotY}deg) scale3d(1.02, 1.02, 1.02)`;
@@ -42,7 +42,11 @@ export default function ProductCard({ product, onAddToCart, onPlaygroundAdd, onS
         <img
           src={product.image}
           alt={product.name}
-          loading="lazy"
+          width="300"
+          height="300"
+          loading={priority ? 'eager' : 'lazy'}
+          decoding="async"
+          fetchPriority={priority ? 'high' : 'auto'}
           className="card-image"
         />
 
