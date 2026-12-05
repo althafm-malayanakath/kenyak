@@ -2260,8 +2260,26 @@ h1, h2, h3, h4, h5, h6 {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   font-size: 0.76rem;
   color: #3f3f46;
+}
+
+.checkout-mini-left,
+.receipt-item-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.checkout-mini-thumb {
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  object-fit: cover;
+  border: 1px solid #d4d4d8;
+  flex-shrink: 0;
 }
 
 .checkout-mini-item strong {

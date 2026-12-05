@@ -25,21 +25,47 @@ export default function CheckoutModal({ isOpen, onClose, cart, onClearCart, free
   const shippingFee = subtotal >= freeShippingThreshold ? 0 : 49;
   const finalTotal = subtotal + shippingFee;
 
+  const resolvePublicImageUrl = (img) => {
+    if (!img) return '';
+    if (img.startsWith('http://') || img.startsWith('https://')) return img;
+    if (img.startsWith('/')) {
+      const origin =
+        typeof window !== 'undefined' &&
+        window.location?.origin &&
+        !window.location.origin.includes('localhost') &&
+        !window.location.origin.includes('127.0.0.1')
+          ? window.location.origin
+          : 'https://kenyak.vercel.app';
+      return `${origin}${img}`;
+    }
+    return '';
+  };
+
   const buildWhatsAppMessage = (order) => {
     const itemLines = order.items
-      .map((item) => `• ${item.name} × ${item.quantity} — ₹${item.price * item.quantity}`)
-      .join('\n');
+      .map((item, idx) => {
+        const imgUrl = resolvePublicImageUrl(item.image);
+        const lines = [
+          `*${idx + 1}. ${item.name}* (ID #${item.id})`,
+          `   Qty: *${item.quantity}* × ₹${item.price} = *₹${item.price * item.quantity}*`,
+          imgUrl
+            ? `   Photo: ${imgUrl}`
+            : `   Photo: Open Order #${order.id} in Admin Panel`
+        ];
+        return lines.join('\n');
+      })
+      .join('\n\n');
 
     return [
       `*NEW ORDER — KENYAK.*`,
       `Order ID: #${order.id}`,
       ``,
-      `*Items (${totalItems}):*`,
+      `*Ordered Stickers (${totalItems} total):*`,
       itemLines,
       ``,
       `Subtotal: ₹${order.subtotal}`,
       `Delivery: ${order.shippingFee === 0 ? 'FREE' : `₹${order.shippingFee}`}`,
-      `*Total: ₹${order.total}*`,
+      `*Grand Total: ₹${order.total}*`,
       ``,
       `*Delivery Details:*`,
       `Name: ${order.shipping.name}`,
@@ -186,8 +212,13 @@ export default function CheckoutModal({ isOpen, onClose, cart, onClearCart, free
                   <div className="checkout-summary-items">
                     {cart.map((item) => (
                       <div key={item.id} className="checkout-mini-item">
-                        <span className="checkout-mini-name">
-                          {item.name} × {item.quantity}
+                        <span className="checkout-mini-left">
+                          {item.image && (
+                            <img src={item.image} alt="" className="checkout-mini-thumb" />
+                          )}
+                          <span className="checkout-mini-name">
+                            {item.name} × {item.quantity}
+                          </span>
                         </span>
                         <strong>₹{item.price * item.quantity}</strong>
                       </div>
@@ -301,8 +332,13 @@ export default function CheckoutModal({ isOpen, onClose, cart, onClearCart, free
                 <div className="receipt-items-scroller">
                   {submittedOrder.items.map((item) => (
                     <div key={item.id} className="receipt-item-row">
-                      <span>
-                        {item.name} <strong>×{item.quantity}</strong>
+                      <span className="receipt-item-left">
+                        {item.image && (
+                          <img src={item.image} alt="" className="checkout-mini-thumb" />
+                        )}
+                        <span>
+                          {item.name} <strong>×{item.quantity}</strong>
+                        </span>
                       </span>
                       <span>₹{item.price * item.quantity}</span>
                     </div>
