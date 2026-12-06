@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import Navbar from './components/Navbar';
-import Hero from './components/Hero';
+import Hero, { DEFAULT_HERO_SLIDES } from './components/Hero';
 import ProductCard from './components/ProductCard';
 import Logo from './components/Logo';
 import { PRODUCTS } from './data/products';
@@ -13,6 +13,7 @@ const AdminPortal = lazy(() => import('./components/AdminPortal'));
 
 const PRODUCTS_CACHE_KEY = 'kenyak_products_v2';
 const SETTINGS_CACHE_KEY = 'kenyak_settings_v2';
+const HERO_SLIDES_CACHE_KEY = 'kenyak_hero_slides_v1';
 
 export default function App() {
   // Cart state persisted in localStorage
@@ -96,6 +97,18 @@ export default function App() {
     return PRODUCTS;
   });
 
+  // Dynamic Hero Lookbook Slides State (0ms instant load from cache or 3 default photos)
+  const [heroSlides, setHeroSlides] = useState(() => {
+    try {
+      const cached = localStorage.getItem(HERO_SLIDES_CACHE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch { /* ignore */ }
+    return DEFAULT_HERO_SLIDES;
+  });
+
   // Sync cart with localStorage
   useEffect(() => {
     localStorage.setItem('kenyak_cart', JSON.stringify(cart));
@@ -126,9 +139,10 @@ export default function App() {
 
         if (!isFirebaseConfigured || !db || cancelled) return;
 
-        const [productsSnap, settingsSnap] = await Promise.all([
+        const [productsSnap, settingsSnap, slidesSnap] = await Promise.all([
           getDocs(collection(db, 'products')),
-          getDoc(doc(db, 'settings', 'config'))
+          getDoc(doc(db, 'settings', 'config')),
+          getDocs(collection(db, 'heroSlides'))
         ]);
 
         if (cancelled) return;
@@ -154,6 +168,20 @@ export default function App() {
             setSiteSettings(prev => ({ ...prev, ...remoteSettings }));
             try {
               localStorage.setItem(SETTINGS_CACHE_KEY, nextSettingsJson);
+            } catch { /* quota safe */ }
+          }
+        }
+
+        if (!slidesSnap.empty) {
+          const loadedSlides = slidesSnap.docs
+            .map(d => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+          const nextSlidesJson = JSON.stringify(loadedSlides);
+          const prevSlidesJson = localStorage.getItem(HERO_SLIDES_CACHE_KEY);
+          if (nextSlidesJson !== prevSlidesJson) {
+            setHeroSlides(loadedSlides);
+            try {
+              localStorage.setItem(HERO_SLIDES_CACHE_KEY, nextSlidesJson);
             } catch { /* quota safe */ }
           }
         }
@@ -188,6 +216,12 @@ export default function App() {
       localStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(siteSettings));
     } catch { /* ignore */ }
   }, [siteSettings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(HERO_SLIDES_CACHE_KEY, JSON.stringify(heroSlides));
+    } catch { /* ignore */ }
+  }, [heroSlides]);
 
   // Categories list
   const categories = [
@@ -516,15 +550,11 @@ export default function App() {
         onLogoClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
       />
 
-      {/* Hero Display */}
+      {/* Hero Auto-Scrolling Lookbook */}
       <Hero
         onShopNow={() => scrollToSection('shop-section')}
-        title={siteSettings.heroTitle}
-        subtitle={siteSettings.heroSubtitle}
         marqueeText={siteSettings.marqueeText}
-        heroMediaType={siteSettings.heroMediaType}
-        heroVideoUrl={siteSettings.heroVideoUrl}
-        heroImageUrl={siteSettings.heroImageUrl}
+        slides={heroSlides}
         heroOverlayOpacity={siteSettings.heroOverlayOpacity}
       />
 
@@ -856,6 +886,8 @@ export default function App() {
             setLocalProducts={setProducts}
             siteSettings={siteSettings}
             setSiteSettings={setSiteSettings}
+            heroSlides={heroSlides}
+            setHeroSlides={setHeroSlides}
           />
         )}
       </Suspense>

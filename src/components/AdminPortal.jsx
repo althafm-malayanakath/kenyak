@@ -3,25 +3,15 @@ import {
   X, Lock, Unlock, LogOut, Plus, Edit2, Trash2, Copy, Save,
   Upload, Search, Database, CloudLightning, Package,
   ShoppingCart, Layers, Settings, Check, AlertCircle,
-  Download, RefreshCw, Flame, Crown, Film, Image as ImageIcon,
-  Phone, MapPin, Truck, Sliders, IndianRupee
+  Download, RefreshCw, Flame, Crown, Image as ImageIcon,
+  Phone, MapPin, Truck, Sliders, IndianRupee, ArrowLeft, ArrowRight
 } from 'lucide-react';
 import { db, isFirebaseConfigured } from '../firebase';
 import { collection, doc, setDoc, updateDoc, deleteDoc, getDocs, onSnapshot, writeBatch } from 'firebase/firestore';
 import { PRODUCTS } from '../data/products';
+import { DEFAULT_HERO_SLIDES } from './Hero';
 
-const STOCK_HERO_VIDEOS = [
-  {
-    label: 'Hero Drop Clip #1 (Default)',
-    url: '/vedios/WhatsApp Video 2026-07-13 at 9.11.02 PM.mp4'
-  },
-  {
-    label: 'Hero Drop Clip #2',
-    url: '/vedios/WhatsApp Video 2026-07-13 at 9.11.03 PM.mp4'
-  }
-];
-
-function compressImageToDataUrl(file, maxDim = 800) {
+function compressImageToDataUrl(file, maxDim = 800, quality = 0.85) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -44,7 +34,7 @@ function compressImageToDataUrl(file, maxDim = 800) {
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, width, height);
         const isPng = file.type === 'image/png';
-        resolve(canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.85));
+        resolve(canvas.toDataURL(isPng && maxDim <= 800 ? 'image/png' : 'image/jpeg', quality));
       };
       img.onerror = () => resolve(reader.result);
       img.src = e.target.result;
@@ -54,7 +44,16 @@ function compressImageToDataUrl(file, maxDim = 800) {
   });
 }
 
-export default function AdminPortal({ isOpen, onClose, localProducts, setLocalProducts, siteSettings, setSiteSettings }) {
+export default function AdminPortal({
+  isOpen,
+  onClose,
+  localProducts,
+  setLocalProducts,
+  siteSettings,
+  setSiteSettings,
+  heroSlides = DEFAULT_HERO_SLIDES,
+  setHeroSlides
+}) {
   // Session Authentication
   const [password, setPassword] = useState('');
   const [isAuthorized, setIsAuthorized] = useState(() => {
@@ -105,13 +104,9 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
   const [orderSearch, setOrderSearch] = useState('');
 
-  // Hero Media Form State
-  const [heroForm, setHeroForm] = useState({
-    heroMediaType: 'video',
-    heroVideoUrl: STOCK_HERO_VIDEOS[0].url,
-    heroImageUrl: '',
-    heroOverlayOpacity: 0.15
-  });
+  // Hero Lookbook Multi-Image State
+  const [heroOverlayInput, setHeroOverlayInput] = useState(0.18);
+  const [heroUrlInput, setHeroUrlInput] = useState('');
   const [heroUploading, setHeroUploading] = useState(false);
   const [heroUploadProgress, setHeroUploadProgress] = useState(0);
 
@@ -151,12 +146,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
   // Sync forms when modal opens or siteSettings update
   useEffect(() => {
     if (isOpen) {
-      setHeroForm({
-        heroMediaType: siteSettings.heroMediaType || 'video',
-        heroVideoUrl: siteSettings.heroVideoUrl || STOCK_HERO_VIDEOS[0].url,
-        heroImageUrl: siteSettings.heroImageUrl || '',
-        heroOverlayOpacity: siteSettings.heroOverlayOpacity ?? 0.15
-      });
+      setHeroOverlayInput(siteSettings.heroOverlayOpacity ?? 0.18);
       setSettingsForm({
         heroTitle: siteSettings.heroTitle || '',
         heroSubtitle: siteSettings.heroSubtitle || '',
@@ -277,30 +267,130 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
     }
   };
 
-  // Hero Banner Image Upload & Optimization
-  const handleHeroImageFile = async (file) => {
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      showToast('Please select an image file for Banner Image mode, or paste an MP4 URL for Video mode.', 'error');
+  // Multi-Image Hero Lookbook Upload & Management (each slide saved in its own Firestore doc)
+  const handleHeroMultiUpload = async (fileList) => {
+    const files = Array.from(fileList || []).filter(f => f.type.startsWith('image/'));
+    if (files.length === 0) {
+      showToast('Please select one or more image files (JPG, PNG, WebP).', 'error');
       return;
     }
+
     setHeroUploading(true);
-    setHeroUploadProgress(35);
+    setHeroUploadProgress(10);
+
     try {
-      const dataUrl = await compressImageToDataUrl(file, 1400);
-      setHeroUploadProgress(100);
-      setHeroForm(prev => ({
-        ...prev,
-        heroMediaType: 'image',
-        heroImageUrl: dataUrl
-      }));
-      showToast('Hero banner image loaded! Click "Save & Publish" to make it live.');
+      const currentMaxOrder = heroSlides.reduce((max, s) => Math.max(max, Number(s.order || 0)), 0);
+      const newSlides = [];
+
+      for (let i = 0; i < files.length; i++) {
+        const compressedUrl = await compressImageToDataUrl(files[i], 1080, 0.82);
+        const slideObj = {
+          id: `hero-${Date.now()}-${i}`,
+          url: compressedUrl,
+          order: currentMaxOrder + i + 1,
+          createdAt: new Date().toISOString()
+        };
+        if (isFirebaseConfigured && db) {
+          await setDoc(doc(db, 'heroSlides', slideObj.id), slideObj);
+        }
+        newSlides.push(slideObj);
+        setHeroUploadProgress(Math.round(((i + 1) / files.length) * 100));
+      }
+
+      setHeroSlides(prev => [...prev, ...newSlides]);
+      showToast(`Added ${newSlides.length} hero photo${newSlides.length > 1 ? 's' : ''} to Lookbook & saved to DB!`);
     } catch (err) {
-      showToast(err.message || 'Banner upload failed', 'error');
+      showToast('Hero photo upload error: ' + (err.message || 'Unknown error'), 'error');
     } finally {
       setHeroUploading(false);
       setTimeout(() => setHeroUploadProgress(0), 500);
+      if (heroFileInputRef.current) heroFileInputRef.current.value = '';
     }
+  };
+
+  const handleAddHeroUrl = async () => {
+    const cleanUrl = heroUrlInput.trim();
+    if (!cleanUrl) {
+      showToast('Please paste an image URL first.', 'error');
+      return;
+    }
+    const currentMaxOrder = heroSlides.reduce((max, s) => Math.max(max, Number(s.order || 0)), 0);
+    const slideObj = {
+      id: `hero-${Date.now()}`,
+      url: cleanUrl,
+      order: currentMaxOrder + 1,
+      createdAt: new Date().toISOString()
+    };
+
+    try {
+      if (isFirebaseConfigured && db) {
+        await setDoc(doc(db, 'heroSlides', slideObj.id), slideObj);
+      }
+      setHeroSlides(prev => [...prev, slideObj]);
+      setHeroUrlInput('');
+      showToast('Hero image URL added!');
+    } catch (err) {
+      showToast('Firestore error: ' + err.message, 'error');
+    }
+  };
+
+  const handleMoveHeroSlide = async (index, direction) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= heroSlides.length) return;
+
+    const reordered = [...heroSlides];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(targetIdx, 0, moved);
+    const updated = reordered.map((s, idx) => ({ ...s, order: idx + 1 }));
+
+    setHeroSlides(updated);
+    if (isFirebaseConfigured && db) {
+      try {
+        const batch = writeBatch(db);
+        updated.forEach(s => batch.set(doc(db, 'heroSlides', String(s.id)), s));
+        await batch.commit();
+      } catch (err) {
+        showToast('Reorder sync warning: ' + err.message, 'error');
+      }
+    }
+    showToast('Lookbook slide order updated!');
+  };
+
+  const handleDeleteHeroSlide = async (slideId) => {
+    if (heroSlides.length <= 1) {
+      showToast('At least 1 Hero lookbook photo must stay active.', 'error');
+      return;
+    }
+    const remaining = heroSlides
+      .filter(s => s.id !== slideId)
+      .map((s, idx) => ({ ...s, order: idx + 1 }));
+
+    setHeroSlides(remaining);
+    if (isFirebaseConfigured && db) {
+      try {
+        await deleteDoc(doc(db, 'heroSlides', String(slideId)));
+      } catch (err) {
+        showToast('Firestore delete error: ' + err.message, 'error');
+      }
+    }
+    showToast('Hero photo removed.', 'info');
+  };
+
+  const handleResetHeroSlides = async () => {
+    if (!confirm('Restore the default 3 Kenyak lookbook photos?')) return;
+    if (isFirebaseConfigured && db) {
+      try {
+        const existingSnap = await getDocs(collection(db, 'heroSlides'));
+        const batch = writeBatch(db);
+        existingSnap.docs.forEach(d => batch.delete(d.ref));
+        DEFAULT_HERO_SLIDES.forEach(s => batch.set(doc(db, 'heroSlides', String(s.id)), s));
+        await batch.commit();
+      } catch (err) {
+        showToast('Firestore restore warning: ' + err.message, 'error');
+      }
+    }
+    setHeroSlides(DEFAULT_HERO_SLIDES);
+    showToast('Restored default 3 lookbook photos!');
   };
 
   // Product CRUD
@@ -540,24 +630,12 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
     showToast('Shipping address copied!');
   };
 
-  // Save Hero Media to Firestore + LocalStorage
-  const handleSaveHeroMedia = async (e) => {
+  // Save Hero Overlay Darkness to Firestore + LocalStorage
+  const handleSaveHeroSettings = async (e) => {
     e.preventDefault();
-    if (heroForm.heroMediaType === 'video' && !heroForm.heroVideoUrl.trim()) {
-      showToast('Please select or paste a Hero Video URL.', 'error');
-      return;
-    }
-    if (heroForm.heroMediaType === 'image' && !heroForm.heroImageUrl.trim()) {
-      showToast('Please upload or paste a Hero Image URL.', 'error');
-      return;
-    }
-
     const updatedSettings = {
       ...siteSettings,
-      heroMediaType: heroForm.heroMediaType,
-      heroVideoUrl: heroForm.heroVideoUrl.trim(),
-      heroImageUrl: heroForm.heroImageUrl.trim(),
-      heroOverlayOpacity: Number(heroForm.heroOverlayOpacity ?? 0.15)
+      heroOverlayOpacity: Number(heroOverlayInput ?? 0.18)
     };
 
     if (isFirebaseConfigured && db) {
@@ -571,7 +649,7 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
 
     setSiteSettings(updatedSettings);
     localStorage.setItem('kenyak_settings', JSON.stringify(updatedSettings));
-    showToast('Hero media saved & published live!');
+    showToast('Hero lookbook settings saved!');
   };
 
   // Save Copy & Pricing Settings Handler (preserves hero settings)
@@ -917,8 +995,8 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                 onClick={() => { setActiveTab('hero'); setEditingProduct(null); }}
                 className={`admin-tab-btn ${activeTab === 'hero' ? 'active' : ''}`}
               >
-                <Film size={16} />
-                <span>Hero Media</span>
+                <ImageIcon size={16} />
+                <span>Hero Photos ({heroSlides.length})</span>
               </button>
 
               <button
@@ -1518,74 +1596,125 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
               )}
 
               {/* ============================================================== */}
-              {/* TAB 3: HERO VIDEOS & IMAGES MANAGER                            */}
+              {/* TAB 3: HERO LOOKBOOK MULTI-IMAGE CAROUSEL MANAGER              */}
               {/* ============================================================== */}
               {activeTab === 'hero' && (
-                <form onSubmit={handleSaveHeroMedia} className="admin-settings-form">
+                <div className="admin-settings-form">
                   <div className="admin-section-block">
-                    <h4>Hero Background Mode</h4>
-                    <p>Switch seamlessly between a looping background video or a high-contrast static banner image.</p>
-
-                    <div className="admin-hero-mode-switch">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                      <div>
+                        <h4>Hero Auto-Scrolling Lookbook ({heroSlides.length} Photos)</h4>
+                        <p style={{ margin: 0 }}>
+                          Desktop shows up to 3 portrait photos side-by-side cleanly; Mobile auto-slides every 2.5 seconds.
+                        </p>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => setHeroForm(prev => ({ ...prev, heroMediaType: 'video' }))}
-                        className={`admin-hero-mode-btn ${heroForm.heroMediaType === 'video' ? 'active' : ''}`}
+                        onClick={handleResetHeroSlides}
+                        className="admin-btn-ghost"
                       >
-                        <Film size={16} /> Looping Hero Video
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setHeroForm(prev => ({ ...prev, heroMediaType: 'image' }))}
-                        className={`admin-hero-mode-btn ${heroForm.heroMediaType === 'image' ? 'active' : ''}`}
-                      >
-                        <ImageIcon size={16} /> Hero Banner Image
+                        <RefreshCw size={14} /> Restore Default 3
                       </button>
                     </div>
 
-                    {/* Live Hero Preview Box */}
-                    <div className="admin-hero-preview-box">
-                      {heroForm.heroMediaType === 'image' && heroForm.heroImageUrl ? (
-                        <img
-                          src={heroForm.heroImageUrl}
-                          alt="Hero Preview"
-                          className="admin-hero-preview-media"
-                        />
-                      ) : heroForm.heroMediaType === 'image' ? (
-                        <div className="admin-hero-preview-empty">
-                          Upload an image or paste an image URL below to preview your Hero Banner
-                        </div>
-                      ) : (
-                        <video
-                          key={heroForm.heroVideoUrl}
-                          src={heroForm.heroVideoUrl}
-                          autoPlay
-                          loop
-                          muted
-                          playsInline
-                          className="admin-hero-preview-media"
-                        />
-                      )}
-
-                      <div
-                        className="admin-hero-preview-overlay"
-                        style={{ backgroundColor: `rgba(0, 0, 0, ${heroForm.heroOverlayOpacity})` }}
+                    {/* Multi-Photo Upload + URL Input */}
+                    <div className="admin-hero-upload-bar">
+                      <button
+                        type="button"
+                        onClick={() => heroFileInputRef.current?.click()}
+                        disabled={heroUploading}
+                        className="admin-btn-primary"
+                      >
+                        <Upload size={16} />
+                        {heroUploading ? 'Uploading & Optimizing...' : 'Upload Multiple Photos'}
+                      </button>
+                      <input
+                        type="file"
+                        ref={heroFileInputRef}
+                        multiple
+                        accept="image/*"
+                        onChange={(e) => handleHeroMultiUpload(e.target.files)}
+                        style={{ display: 'none' }}
                       />
 
-                      <div className="admin-hero-preview-ui">
-                        <span className="admin-hero-preview-badge">LIVE HERO PREVIEW</span>
-                        <div className="admin-hero-preview-cta-pill">Shop Stickers →</div>
+                      <div className="admin-hero-url-add">
+                        <input
+                          type="text"
+                          placeholder="Or paste external image URL..."
+                          value={heroUrlInput}
+                          onChange={(e) => setHeroUrlInput(e.target.value)}
+                          className="admin-text-input"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddHeroUrl}
+                          className="admin-btn-secondary"
+                        >
+                          <Plus size={15} /> Add URL
+                        </button>
                       </div>
                     </div>
 
-                    {/* Overlay Opacity Slider */}
-                    <div className="admin-field-group" style={{ marginTop: '16px' }}>
+                    {heroUploading && (
+                      <div className="admin-progress-bar" style={{ marginTop: '12px' }}>
+                        <div className="admin-progress-fill" style={{ width: `${heroUploadProgress}%` }}></div>
+                      </div>
+                    )}
+
+                    {/* Active Hero Slides Grid */}
+                    <div className="admin-hero-slides-grid">
+                      {heroSlides.map((slide, idx) => (
+                        <div key={slide.id || idx} className="admin-hero-slide-card">
+                          <div className="admin-hero-slide-thumb-wrap">
+                            <img src={slide.url} alt={`Hero Slide ${idx + 1}`} className="admin-hero-slide-thumb" />
+                            <span className="admin-hero-slide-num">#{idx + 1}</span>
+                          </div>
+                          <div className="admin-hero-slide-actions">
+                            <button
+                              type="button"
+                              onClick={() => handleMoveHeroSlide(idx, -1)}
+                              disabled={idx === 0}
+                              className="admin-action-btn"
+                              title="Move Left"
+                            >
+                              <ArrowLeft size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveHeroSlide(idx, 1)}
+                              disabled={idx === heroSlides.length - 1}
+                              className="admin-action-btn"
+                              title="Move Right"
+                            >
+                              <ArrowRight size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteHeroSlide(slide.id)}
+                              className="admin-action-btn delete"
+                              title="Remove Photo"
+                              style={{ marginLeft: 'auto' }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Overlay Darkness Controls */}
+                  <form onSubmit={handleSaveHeroSettings} className="admin-section-block">
+                    <h4>Hero Contrast Overlay</h4>
+                    <p>Adjust bottom shadow tint so the Shop Stickers button always stands out sharply.</p>
+
+                    <div className="admin-field-group">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                         <label className="admin-label" style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                           <Sliders size={13} /> Contrast Overlay Darkness
                         </label>
                         <strong style={{ fontSize: '0.8rem', color: '#fff' }}>
-                          {Math.round(Number(heroForm.heroOverlayOpacity || 0) * 100)}%
+                          {Math.round(Number(heroOverlayInput || 0) * 100)}%
                         </strong>
                       </div>
                       <input
@@ -1593,90 +1722,17 @@ export default function AdminPortal({ isOpen, onClose, localProducts, setLocalPr
                         min="0"
                         max="0.75"
                         step="0.05"
-                        value={heroForm.heroOverlayOpacity}
-                        onChange={(e) => setHeroForm(prev => ({ ...prev, heroOverlayOpacity: Number(e.target.value) }))}
+                        value={heroOverlayInput}
+                        onChange={(e) => setHeroOverlayInput(Number(e.target.value))}
                         style={{ width: '100%', accentColor: '#ffffff', cursor: 'pointer' }}
                       />
                     </div>
-                  </div>
 
-                  {/* Media Upload & Picker */}
-                  <div className="admin-section-block">
-                    <h4>
-                      {heroForm.heroMediaType === 'video' ? 'Hero Video Source (Studio Clips or MP4 URL)' : 'Hero Image Source (Upload or URL)'}
-                    </h4>
-                    <p>
-                      {heroForm.heroMediaType === 'video'
-                        ? 'Switch between your existing clips in /vedios/ or paste any external MP4 URL.'
-                        : 'Upload a banner image (auto-optimized & saved to Firestore) or paste any direct image URL.'}
-                    </p>
-
-                    {heroForm.heroMediaType === 'video' ? (
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
-                        {STOCK_HERO_VIDEOS.map((clip) => (
-                          <button
-                            key={clip.url}
-                            type="button"
-                            onClick={() => setHeroForm(prev => ({ ...prev, heroVideoUrl: clip.url }))}
-                            className={`admin-filter-pill ${heroForm.heroVideoUrl === clip.url ? 'active' : ''}`}
-                          >
-                            <Film size={12} style={{ marginRight: '5px', verticalAlign: '-1px' }} />
-                            {clip.label}
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
-                        <button
-                          type="button"
-                          onClick={() => heroFileInputRef.current?.click()}
-                          disabled={heroUploading}
-                          className="admin-btn-secondary"
-                        >
-                          <Upload size={15} />
-                          {heroUploading ? 'Optimizing Image...' : 'Upload Hero Banner Image'}
-                        </button>
-                        <input
-                          type="file"
-                          ref={heroFileInputRef}
-                          accept="image/*"
-                          onChange={(e) => handleHeroImageFile(e.target.files[0])}
-                          style={{ display: 'none' }}
-                        />
-                      </div>
-                    )}
-
-                    {heroUploading && (
-                      <div className="admin-progress-bar" style={{ marginBottom: '12px' }}>
-                        <div className="admin-progress-fill" style={{ width: `${heroUploadProgress}%` }}></div>
-                      </div>
-                    )}
-
-                    <div className="admin-field-group">
-                      <label className="admin-label">
-                        {heroForm.heroMediaType === 'video' ? 'Active Video URL' : 'Active Banner Image URL'}
-                      </label>
-                      <input
-                        type="text"
-                        placeholder={heroForm.heroMediaType === 'video' ? 'https://... or /vedios/...' : 'https://... image URL'}
-                        value={heroForm.heroMediaType === 'video' ? heroForm.heroVideoUrl : heroForm.heroImageUrl}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setHeroForm(prev =>
-                            prev.heroMediaType === 'video'
-                              ? { ...prev, heroVideoUrl: val }
-                              : { ...prev, heroImageUrl: val }
-                          );
-                        }}
-                        className="admin-text-input"
-                      />
-                    </div>
-                  </div>
-
-                  <button type="submit" className="admin-btn-primary" style={{ padding: '12px 24px' }}>
-                    <Save size={16} /> Save &amp; Publish Hero Media to Database
-                  </button>
-                </form>
+                    <button type="submit" className="admin-btn-primary" style={{ marginTop: '12px' }}>
+                      <Save size={16} /> Save Overlay Settings
+                    </button>
+                  </form>
+                </div>
               )}
 
               {/* ============================================================== */}
