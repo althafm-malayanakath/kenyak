@@ -3,7 +3,7 @@ import { X, CheckCircle, MessageCircle, ShoppingBag, ChevronDown, ChevronUp, Arr
 import { db, isFirebaseConfigured } from '../firebase';
 import { doc, setDoc } from 'firebase/firestore';
 
-const WHATSAPP_NUMBER = '919895357101';
+const WHATSAPP_NUMBER = '919292172862';
 
 export default function CheckoutModal({ isOpen, onClose, cart, onClearCart, freeShippingThreshold = 199 }) {
   const [shipping, setShipping] = useState({
@@ -300,7 +300,7 @@ export default function CheckoutModal({ isOpen, onClose, cart, onClearCart, free
               <div className="checkout-wa-note">
                 <MessageCircle size={15} style={{ flexShrink: 0 }} />
                 <span>
-                  Online payment isn&apos;t required here. Tapping below sends your order straight to our WhatsApp (<strong>+91 98953 57101</strong>) to confirm.
+                  Online payment isn&apos;t required here. Tapping below sends your order straight to our WhatsApp (<strong>+91 92921 72862</strong>) to confirm.
                 </span>
               </div>
 

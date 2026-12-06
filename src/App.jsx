@@ -12,7 +12,7 @@ const ProductDetailModal = lazy(() => import('./components/ProductDetailModal'))
 const AdminPortal = lazy(() => import('./components/AdminPortal'));
 
 const PRODUCTS_CACHE_KEY = 'kenyak_products_v2';
-const SETTINGS_CACHE_KEY = 'kenyak_settings_v2';
+const SETTINGS_CACHE_KEY = 'kenyak_settings_v3';
 const HERO_SLIDES_CACHE_KEY = 'kenyak_hero_slides_v1';
 
 export default function App() {
@@ -64,7 +64,7 @@ export default function App() {
       heroVideoUrl: "/vedios/WhatsApp Video 2026-07-13 at 9.11.02 PM.mp4",
       heroImageUrl: "",
       heroOverlayOpacity: 0.15,
-      marqueeText: ["⚡ WATERPROOF VINYL STICKERS", "🔥 5000+ PREMIUM DESIGNS", "🚛 FREE SHIPPING OVER ₹199", "💥 BUY 4 GET 1 FREE"],
+      marqueeText: ["⚡ WATERPROOF VINYL STICKERS", "🔥 5000+ PREMIUM DESIGNS", "🚛 FREE SHIPPING OVER ₹199"],
       contactEmail: "wecare@kenyak.xyz",
       contactPhone: "+91 75062 32907",
       contactAddress: "R.T. Road, Behind Rajshree Cinema, Dahisar East, Mumbai, MH - 400068.",
@@ -79,7 +79,7 @@ export default function App() {
       categoriesSectionSubtitle: "Tap a universe to explore handpicked decals engineered for your laptops, bottles & rigs."
     };
     try {
-      const cached = localStorage.getItem(SETTINGS_CACHE_KEY) || localStorage.getItem('kenyak_settings');
+      const cached = localStorage.getItem(SETTINGS_CACHE_KEY);
       if (cached) return { ...defaults, ...JSON.parse(cached) };
     } catch { /* ignore */ }
     return defaults;

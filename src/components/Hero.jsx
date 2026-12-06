@@ -17,8 +17,7 @@ export default function Hero({
   const defaultMarquee = [
     "⚡ WATERPROOF VINYL STICKERS",
     "🔥 5000+ PREMIUM DESIGNS",
-    "🚛 FREE SHIPPING OVER ₹199",
-    "💥 BUY 4 GET 1 FREE"
+    "🚛 FREE SHIPPING OVER ₹199"
   ];
   const marqueeItems = Array(6).fill(marqueeText || defaultMarquee).flat();
 
