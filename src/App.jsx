@@ -428,6 +428,23 @@ export default function App() {
     };
   }, []);
 
+  // Sync cart item names/images with live catalog so cached items never lose titles
+  const resolvedCart = useMemo(() => {
+    const productsById = new Map();
+    for (const p of products) productsById.set(p.id, p);
+    return cart.map((item) => {
+      const live = productsById.get(item.id);
+      if (!live) {
+        return { ...item, name: (item.name && String(item.name).trim()) || 'Kenyak Sticker' };
+      }
+      return {
+        ...item,
+        name: live.name || item.name || 'Kenyak Sticker',
+        image: live.image || item.image
+      };
+    });
+  }, [cart, products]);
+
   // Cart operations (shows subtle toast without auto-opening Cart Drawer)
   const handleAddToCart = (product, quantityToAdd = 1) => {
     setCart((prevCart) => {
@@ -838,7 +855,7 @@ export default function App() {
           <CartDrawer
             isOpen={isCartOpen}
             onClose={() => setIsCartOpen(false)}
-            cart={cart}
+            cart={resolvedCart}
             onUpdateQuantity={handleUpdateQuantity}
             onRemoveFromCart={handleRemoveFromCart}
             onAddToCart={handleAddToCart}
@@ -856,7 +873,7 @@ export default function App() {
           <CheckoutModal
             isOpen={isCheckoutOpen}
             onClose={() => setIsCheckoutOpen(false)}
-            cart={cart}
+            cart={resolvedCart}
             onClearCart={handleClearCart}
             freeShippingThreshold={siteSettings.freeShippingThreshold}
           />

@@ -102,7 +102,7 @@ export default function CartDrawer({
                   <div className="cart-item-info">
                     <div>
                       <h4 className="cart-item-title">
-                        {item.name}
+                        {(item.name && String(item.name).trim()) || 'Kenyak Sticker'}
                       </h4>
                       <p className="cart-item-price">
                         ₹{item.price} <span>₹{item.compareAtPrice || item.price * 2}</span>
