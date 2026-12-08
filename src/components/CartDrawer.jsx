@@ -148,7 +148,9 @@ export default function CartDrawer({
               <h3>⚡ Quick Add Mystery Upgrades</h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {MYSTERY_PRODUCTS.map((mystery) => {
-                  const dynamicPrice = mystery.id === 101 ? mysteryStickerPrice : mysteryDecalPrice;
+                  const dynamicPrice = (mystery.id === 1001 || mystery.id === 101)
+                    ? mysteryStickerPrice
+                    : mysteryDecalPrice;
                   const dynamicMystery = { ...mystery, price: dynamicPrice, compareAtPrice: dynamicPrice * 2 };
                   return (
                     <div key={mystery.id} className="upsell-card">

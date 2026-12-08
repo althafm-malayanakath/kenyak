@@ -166,6 +166,29 @@ export default function AdminPortal({
       });
       runDiagnostics();
     }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setHeroOverlayInput(siteSettings.heroOverlayOpacity ?? 0.18);
+      setSettingsForm({
+        heroTitle: siteSettings.heroTitle || '',
+        heroSubtitle: siteSettings.heroSubtitle || '',
+        marqueeTextCsv: (siteSettings.marqueeText || []).join(', '),
+        contactEmail: siteSettings.contactEmail || '',
+        contactPhone: siteSettings.contactPhone || '',
+        contactAddress: siteSettings.contactAddress || '',
+        freeShippingThreshold: siteSettings.freeShippingThreshold || 199,
+        mysteryStickerPrice: siteSettings.mysteryStickerPrice || 19,
+        mysteryDecalPrice: siteSettings.mysteryDecalPrice || 25,
+        hotSectionTitle: siteSettings.hotSectionTitle || 'Hot Drops & Viral Picks',
+        hotSectionSubtitle: siteSettings.hotSectionSubtitle || 'High-voltage drops, viral holographic designs & fastest-selling vinyl stickers generating heat.',
+        bestsellerSectionTitle: siteSettings.bestsellerSectionTitle || 'The Hall of Fame',
+        bestsellerSectionSubtitle: siteSettings.bestsellerSectionSubtitle || 'Our top-rated, battle-tested waterproof vinyl stickers loved by 1,000+ creators.',
+        categoriesSectionTitle: siteSettings.categoriesSectionTitle || 'Explore Collections',
+        categoriesSectionSubtitle: siteSettings.categoriesSectionSubtitle || 'Tap a universe to explore handpicked decals engineered for your laptops, bottles & rigs.'
+      });
+    }
   }, [isOpen, siteSettings]);
 
   // Real-time Orders sync from Firestore + LocalStorage merge
@@ -234,7 +257,7 @@ export default function AdminPortal({
       setErrorMsg('');
       showToast('Dashboard Unlocked!');
     } else {
-      setErrorMsg('Invalid admin password. Default is: admin123');
+      setErrorMsg('Invalid admin password. Please try again.');
     }
   };
 
@@ -555,7 +578,7 @@ export default function AdminPortal({
 
     if (isFirebaseConfigured && db) {
       try {
-        await updateDoc(doc(db, 'orders', orderId), { status: newStatus });
+        await setDoc(doc(db, 'orders', orderId), { status: newStatus }, { merge: true });
       } catch (e) {
         showToast('Firestore update error: ' + e.message, 'error');
       }
@@ -807,8 +830,8 @@ export default function AdminPortal({
   // Derived Catalog & KPI Metrics
   const filteredProducts = localProducts.filter(product => {
     const matchesSearch =
-      product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      product.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (product.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (product.category || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (product.badge || '').toLowerCase().includes(searchTerm.toLowerCase());
 
     const matchesCategory = selectedCategory === 'all' || product.category === selectedCategory;

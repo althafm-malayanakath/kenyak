@@ -18,9 +18,9 @@ export default function ProductCard({ product, onAddToCart, onPlaygroundAdd, onS
     card.style.transform = 'perspective(600px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)';
   };
 
-  const discountPercent = Math.round(
-    ((product.compareAtPrice - product.price) / product.compareAtPrice) * 100
-  );
+  const discountPercent = product.compareAtPrice > product.price
+    ? Math.round(((product.compareAtPrice - product.price) / product.compareAtPrice) * 100)
+    : 0;
 
   return (
     <div

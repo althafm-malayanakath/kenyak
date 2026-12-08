@@ -3,7 +3,7 @@ import Navbar from './components/Navbar';
 import Hero, { DEFAULT_HERO_SLIDES } from './components/Hero';
 import ProductCard from './components/ProductCard';
 import Logo from './components/Logo';
-import { PRODUCTS } from './data/products';
+import { PRODUCTS, MYSTERY_PRODUCTS } from './data/products';
 import { Mail, Instagram, Twitter, Phone, Flame, Sparkles, ArrowRight, ChevronRight, ChevronLeft, Crown, Check } from 'lucide-react';
 
 const CartDrawer = lazy(() => import('./components/CartDrawer'));
@@ -36,6 +36,9 @@ export default function App() {
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [addedToast, setAddedToast] = useState(null);
+  const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [newsletterStatus, setNewsletterStatus] = useState('');
+  const [legalDialog, setLegalDialog] = useState(null); // 'privacy' | 'terms' | null
   const toastTimerRef = useRef(null);
   const [lastFooterClick, setLastFooterClick] = useState(0);
   const [clickCount, setClickCount] = useState(0);
@@ -431,9 +434,11 @@ export default function App() {
   // Sync cart item names/images with live catalog so cached items never lose titles
   const resolvedCart = useMemo(() => {
     const productsById = new Map();
-    for (const p of products) productsById.set(p.id, p);
+    for (const p of PRODUCTS) productsById.set(String(p.id), p);
+    for (const m of MYSTERY_PRODUCTS) productsById.set(String(m.id), m);
+    for (const p of products) productsById.set(String(p.id), p);
     return cart.map((item) => {
-      const live = productsById.get(item.id);
+      const live = productsById.get(String(item.id));
       if (!live) {
         return { ...item, name: (item.name && String(item.name).trim()) || 'Kenyak Sticker' };
       }
@@ -601,6 +606,36 @@ export default function App() {
   // Navigation scroll assists
   const scrollToSection = (id) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleNewsletterSubmit = async (e) => {
+    e.preventDefault();
+    const cleanEmail = newsletterEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setNewsletterStatus('Enter a valid email address.');
+      return;
+    }
+
+    try {
+      const existing = JSON.parse(localStorage.getItem('kenyak_subscribers') || '[]');
+      if (!existing.includes(cleanEmail)) {
+        localStorage.setItem('kenyak_subscribers', JSON.stringify([...existing, cleanEmail]));
+      }
+      const [{ db, isFirebaseConfigured }, { doc, setDoc }] = await Promise.all([
+        import('./firebase'),
+        import('firebase/firestore')
+      ]);
+      if (isFirebaseConfigured && db) {
+        const subId = cleanEmail.replace(/[^a-z0-9]/g, '_');
+        await setDoc(doc(db, 'subscribers', subId), {
+          email: cleanEmail,
+          joinedAt: new Date().toISOString()
+        });
+      }
+    } catch { /* local fallback already persisted */ }
+
+    setNewsletterEmail('');
+    setNewsletterStatus('Subscribed! Drop alerts unlocked.');
   };
 
   return (
@@ -991,8 +1026,24 @@ export default function App() {
               India's underground hub for premium self-expression. Compiling die-cut vinyl waterproof stickers for coders, gamers, anime stans, and pop culture rebels. 
             </p>
             <div className="social-links">
-              <a href="#" className="social-link"><Instagram size={18} /></a>
-              <a href="#" className="social-link"><Twitter size={18} /></a>
+              <a
+                href={`https://wa.me/919292172862?text=${encodeURIComponent('Hi KENYAK! I want to follow your latest sticker drops.')}`}
+                target="_blank"
+                rel="noreferrer"
+                className="social-link"
+                aria-label="Instagram & Drops Updates"
+              >
+                <Instagram size={18} />
+              </a>
+              <a
+                href={`https://wa.me/919292172862?text=${encodeURIComponent('Hi KENYAK! Sharing feedback from your store.')}`}
+                target="_blank"
+                rel="noreferrer"
+                className="social-link"
+                aria-label="Community Updates"
+              >
+                <Twitter size={18} />
+              </a>
             </div>
           </div>
 
@@ -1004,8 +1055,24 @@ export default function App() {
               <li><button onClick={() => scrollToSection('categories-section')}>Explore Collections</button></li>
               <li><button onClick={() => scrollToSection('top-sellers-section')}>The Hall of Fame</button></li>
               <li><button onClick={() => scrollToSection('shop-section')}>Shop All Stickers</button></li>
-              <li><a href="#">Support & Returns</a></li>
-              <li><a href="#">Order Tracking</a></li>
+              <li>
+                <a
+                  href={`https://wa.me/919292172862?text=${encodeURIComponent('Hi KENYAK Support, I need help with support or returns.')}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Support &amp; Returns
+                </a>
+              </li>
+              <li>
+                <a
+                  href={`https://wa.me/919292172862?text=${encodeURIComponent('Hi KENYAK, I would like to track my sticker order.')}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Order Tracking
+                </a>
+              </li>
             </ul>
           </div>
 
@@ -1027,15 +1094,26 @@ export default function App() {
             <p className="footer-newsletter-sub">
               Subscribe to get alerts on new drops, holographic editions, and exclusive coupon codes.
             </p>
-            <div className="newsletter-form">
+            <form onSubmit={handleNewsletterSubmit} className="newsletter-form">
               <input
                 type="email"
+                value={newsletterEmail}
+                onChange={(e) => {
+                  setNewsletterEmail(e.target.value);
+                  if (newsletterStatus) setNewsletterStatus('');
+                }}
                 placeholder="git-hacker@email.com"
+                aria-label="Email for newsletter"
               />
-              <button className="newsletter-submit-btn">
+              <button type="submit" className="newsletter-submit-btn">
                 JOIN
               </button>
-            </div>
+            </form>
+            {newsletterStatus && (
+              <p style={{ fontSize: '0.75rem', fontWeight: 700, marginTop: '6px', color: '#000000' }}>
+                {newsletterStatus}
+              </p>
+            )}
           </div>
 
         </div>
@@ -1048,11 +1126,47 @@ export default function App() {
             &copy; {new Date().getFullYear()} KENYAK. Designed & manufactured in Mumbai, India.
           </span>
           <div className="footer-bottom-links">
-            <a href="#">Privacy Policy</a>
-            <a href="#">Terms of Use</a>
+            <button
+              type="button"
+              onClick={() => setLegalDialog('privacy')}
+              style={{ background: 'none', border: 'none', color: 'inherit', font: 'inherit', cursor: 'pointer' }}
+            >
+              Privacy Policy
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalDialog('terms')}
+              style={{ background: 'none', border: 'none', color: 'inherit', font: 'inherit', cursor: 'pointer' }}
+            >
+              Terms of Use
+            </button>
           </div>
         </div>
       </footer>
+
+      {legalDialog && (
+        <div className="modal-backdrop" onClick={() => setLegalDialog(null)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '460px' }}>
+            <div className="modal-header">
+              <h2>{legalDialog === 'privacy' ? 'Privacy Policy' : 'Terms of Use'}</h2>
+              <button type="button" onClick={() => setLegalDialog(null)} className="modal-close-btn" aria-label="Close">
+                ×
+              </button>
+            </div>
+            <div className="modal-body" style={{ fontSize: '0.85rem', lineHeight: 1.55, color: '#3f3f46' }}>
+              {legalDialog === 'privacy' ? (
+                <p>
+                  KENYAK only collects the delivery details (name, phone number, shipping address, and pincode) needed to fulfill and track your sticker orders via Razorpay or WhatsApp. Contact {siteSettings.contactEmail} for any data removal requests.
+                </p>
+              ) : (
+                <p>
+                  All waterproof vinyl decals are printed to order and inspected before dispatch. Orders paid online via Razorpay are verified server-side before fulfillment. Need a replacement for damaged mail? Message us on WhatsApp at {siteSettings.contactPhone}.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

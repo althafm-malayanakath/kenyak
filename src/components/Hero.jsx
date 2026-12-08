@@ -27,6 +27,13 @@ export default function Hero({
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const touchStartXRef = useRef(0);
+  const touchResumeTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (touchResumeTimerRef.current) clearTimeout(touchResumeTimerRef.current);
+    };
+  }, []);
 
   // Keep index valid if admin deletes slides
   useEffect(() => {
@@ -63,7 +70,8 @@ export default function Hero({
       if (deltaX < 0) handleNext();
       else handlePrev();
     }
-    setTimeout(() => setIsPaused(false), 3000);
+    if (touchResumeTimerRef.current) clearTimeout(touchResumeTimerRef.current);
+    touchResumeTimerRef.current = setTimeout(() => setIsPaused(false), 3000);
   };
 
   const clampedOverlay = Math.min(Math.max(Number(heroOverlayOpacity ?? 0.18), 0), 0.75);

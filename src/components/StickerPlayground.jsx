@@ -44,6 +44,7 @@ export default function StickerPlayground({ playgroundStickers, onRemoveSticker,
   const [deviceRotation, setDeviceRotation] = useState(0);
   const [transparentCache, setTransparentCache] = useState({});
   const canvasRef = useRef(null);
+  const processedImagesRef = useRef(new Set());
   const dragInfoRef = useRef({ isDragging: false, startX: 0, startY: 0, startLeft: 0, startTop: 0 });
   const rotateRef = useRef({ isRotating: false, startX: 0, startRotation: 0 });
 
@@ -100,7 +101,8 @@ export default function StickerPlayground({ playgroundStickers, onRemoveSticker,
   // Process and cache transparent sticker images
   useEffect(() => {
     playgroundStickers.forEach((sticker) => {
-      if (sticker.image && !transparentCache[sticker.image]) {
+      if (sticker.image && !processedImagesRef.current.has(sticker.image)) {
+        processedImagesRef.current.add(sticker.image);
         makeImageTransparent(sticker.image).then((transparentUrl) => {
           setTransparentCache((prev) => ({
             ...prev,
@@ -109,7 +111,7 @@ export default function StickerPlayground({ playgroundStickers, onRemoveSticker,
         });
       }
     });
-  }, [playgroundStickers, transparentCache]);
+  }, [playgroundStickers]);
 
   const handleStartDrag = (e, stickerId) => {
     e.stopPropagation(); // Prevent background rotation trigger
@@ -140,8 +142,9 @@ export default function StickerPlayground({ playgroundStickers, onRemoveSticker,
       const deltaX = clientX - dragInfoRef.current.startX;
       const deltaY = clientY - dragInfoRef.current.startY;
 
-      const canvasWidth = canvasRef.current.clientWidth;
-      const canvasHeight = canvasRef.current.clientHeight;
+      const canvasWidth = canvasRef.current?.clientWidth;
+      const canvasHeight = canvasRef.current?.clientHeight;
+      if (!canvasWidth || !canvasHeight) return;
 
       // Adjust deltas based on mockup rotation so dragging stays intuitive!
       const rad = (-deviceRotation * Math.PI) / 180;

@@ -30,13 +30,18 @@ export default async function handler(req, res) {
   }
 
   const amountRupees = Number(body?.amountInRupees);
-  if (!Number.isFinite(amountRupees) || amountRupees < 1) {
-    return res.status(400).json({ error: 'Invalid order amount (minimum ₹1).' });
+  if (!Number.isFinite(amountRupees) || amountRupees < 1 || amountRupees > 100000) {
+    return res.status(400).json({ error: 'Invalid order amount (must be between ₹1 and ₹1,00,000).' });
   }
 
   const amountPaise = Math.round(amountRupees * 100);
   const receipt = String(body?.receipt || `KN-${Date.now()}`).slice(0, 40);
-  const notes = body?.notes && typeof body.notes === 'object' ? body.notes : {};
+  const notes = {};
+  if (body?.notes && typeof body.notes === 'object' && !Array.isArray(body.notes)) {
+    for (const [k, v] of Object.entries(body.notes).slice(0, 10)) {
+      notes[String(k).slice(0, 40)] = String(v ?? '').slice(0, 120);
+    }
+  }
 
   try {
     const authToken = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
