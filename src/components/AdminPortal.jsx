@@ -1460,7 +1460,7 @@ export default function AdminPortal({
                   </div>
 
                   <div className="admin-status-filters" style={{ marginBottom: '16px' }}>
-                    {['all', 'Pending', 'Shipped', 'Delivered', 'Cancelled'].map(s => (
+                    {['all', 'Paid', 'Pending', 'Shipped', 'Delivered', 'Cancelled'].map(s => (
                       <button
                         key={s}
                         onClick={() => setOrderStatusFilter(s)}
@@ -1508,6 +1508,7 @@ export default function AdminPortal({
                                 onChange={(e) => handleUpdateOrderStatus(order.id, e.target.value)}
                                 className={`admin-status-dropdown ${order.status?.toLowerCase() || 'pending'}`}
                               >
+                                <option value="Paid">Paid (Razorpay Verified)</option>
                                 <option value="Pending">Pending (Processing)</option>
                                 <option value="Shipped">Shipped (In Transit)</option>
                                 <option value="Delivered">Delivered</option>
@@ -1552,6 +1553,11 @@ export default function AdminPortal({
                                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                   <Truck size={13} style={{ color: 'var(--neon-yellow)' }} />
                                   Channel: <strong>{order.paymentMethod || 'WhatsApp'}</strong>
+                                  {order.razorpayPaymentId && (
+                                    <span style={{ fontSize: '0.7rem', opacity: 0.8 }}>
+                                      ({order.razorpayPaymentId})
+                                    </span>
+                                  )}
                                 </span>
                                 <button
                                   type="button"

@@ -2422,6 +2422,70 @@ textarea.input-field {
   color: #3f3f46;
 }
 
+.checkout-method-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.checkout-method-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  background: #f4f4f5;
+  color: #3f3f46;
+  border: 1.5px solid #d4d4d8;
+  border-radius: 8px;
+  cursor: pointer;
+  font-family: var(--font-heading);
+  transition: all 0.15s ease;
+  text-align: left;
+}
+
+.checkout-method-btn span {
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.checkout-method-btn small {
+  font-size: 0.68rem;
+  font-family: var(--font-body);
+  opacity: 0.8;
+}
+
+.checkout-method-btn.active {
+  background: #000000;
+  color: #ffffff;
+  border-color: #000000;
+  box-shadow: 3px 3px 0px #52525b;
+}
+
+.receipt-payment-id {
+  font-size: 0.72rem;
+  color: #3f3f46;
+  background: #f4f4f5;
+  border: 1px solid #d4d4d8;
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  word-break: break-all;
+}
+
+.receipt-payment-id strong {
+  color: #000000;
+}
+
+.spin {
+  animation: kenyakSpin 0.9s linear infinite;
+}
+
+@keyframes kenyakSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 .checkout-wa-note strong {
   color: #000000;
 }
@@ -4671,6 +4735,12 @@ textarea.input-field {
   border: 1px solid transparent;
   outline: none;
   cursor: pointer;
+}
+
+.admin-status-dropdown.paid {
+  background: rgba(16, 185, 129, 0.18);
+  color: #10b981;
+  border-color: rgba(16, 185, 129, 0.35);
 }
 
 .admin-status-dropdown.pending {
