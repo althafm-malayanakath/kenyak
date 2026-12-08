@@ -48,7 +48,7 @@ export default function CheckoutModal({ isOpen, onClose, cart, onClearCart, free
     city: '',
     pincode: ''
   });
-  const [paymentMode, setPaymentMode] = useState('razorpay'); // 'razorpay' | 'whatsapp'
+  const [paymentMode, setPaymentMode] = useState('whatsapp'); // 'whatsapp' | 'razorpay'
   const [isProcessing, setIsProcessing] = useState(false);
   const [showItems, setShowItems] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -382,20 +382,6 @@ export default function CheckoutModal({ isOpen, onClose, cart, onClearCart, free
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={paymentMode === 'razorpay'}
-                  onClick={() => {
-                    setErrorMsg('');
-                    setPaymentMode('razorpay');
-                  }}
-                  className={`checkout-method-btn ${paymentMode === 'razorpay' ? 'active' : ''}`}
-                >
-                  <CreditCard size={15} />
-                  <span>Pay Online</span>
-                  <small>UPI / Card</small>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
                   aria-selected={paymentMode === 'whatsapp'}
                   onClick={() => {
                     setErrorMsg('');
@@ -406,6 +392,20 @@ export default function CheckoutModal({ isOpen, onClose, cart, onClearCart, free
                   <MessageCircle size={15} />
                   <span>WhatsApp Order</span>
                   <small>Direct Chat</small>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={paymentMode === 'razorpay'}
+                  onClick={() => {
+                    setErrorMsg('');
+                    setPaymentMode('razorpay');
+                  }}
+                  className={`checkout-method-btn ${paymentMode === 'razorpay' ? 'active' : ''}`}
+                >
+                  <CreditCard size={15} />
+                  <span>Pay Online</span>
+                  <small>UPI / Card</small>
                 </button>
               </div>
               {/* Collapsible Order Summary Strip */}
