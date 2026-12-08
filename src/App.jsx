@@ -531,19 +531,66 @@ export default function App() {
     setVisibleCount(16);
   }, [searchTerm, selectedCategory]);
 
+  // Normalized multi-word + hyphen-tolerant search matcher
+  const matchesProductQuery = (product, rawQuery) => {
+    const q = (rawQuery || '').trim().toLowerCase();
+    if (!q) return true;
+
+    const categoryLabels = {
+      tech: 'tech dev coding developer gaming',
+      anime: 'anime waifu manga cartoon',
+      meme: 'pop memes funny quote quotes',
+      skins: 'laptop skins aesthetic streetwear art',
+      bumper: 'reflective bumper car bike racing'
+    };
+
+    const rawHaystack = [
+      product.name,
+      product.description,
+      product.category,
+      categoryLabels[product.category],
+      product.badge
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+
+    const spacedHaystack = rawHaystack.replace(/[-_]+/g, ' ');
+    const compactHaystack = rawHaystack.replace(/[^a-z0-9]+/g, '');
+    const tokens = q.split(/\s+/).filter(Boolean);
+
+    return tokens.every((token) => {
+      const compactToken = token.replace(/[^a-z0-9]+/g, '');
+      return (
+        rawHaystack.includes(token) ||
+        spacedHaystack.includes(token) ||
+        (compactToken.length > 0 && compactHaystack.includes(compactToken))
+      );
+    });
+  };
+
+  const searchResults = useMemo(() => {
+    if (!searchTerm.trim()) return [];
+    return products.filter((product) => matchesProductQuery(product, searchTerm));
+  }, [products, searchTerm]);
+
   // Filtered product listing (memoized)
   const filteredProducts = useMemo(() => {
-    const q = searchTerm.toLowerCase();
+    const q = searchTerm.trim();
     return products.filter((product) => {
       const matchesCategory = selectedCategory === 'all' || product.category === selectedCategory;
       if (!matchesCategory) return false;
       if (!q) return true;
-      return (
-        product.name.toLowerCase().includes(q) ||
-        product.description.toLowerCase().includes(q)
-      );
+      return matchesProductQuery(product, q);
     });
   }, [products, searchTerm, selectedCategory]);
+
+  const handleSearchChange = (value) => {
+    setSearchTerm(value);
+    if (value.trim() && selectedCategory !== 'all') {
+      setSelectedCategory('all');
+    }
+  };
 
   const displayedProducts = useMemo(
     () => filteredProducts.slice(0, visibleCount),
@@ -561,7 +608,11 @@ export default function App() {
       {/* Header */}
       <Navbar
         searchTerm={searchTerm}
-        setSearchTerm={setSearchTerm}
+        setSearchTerm={handleSearchChange}
+        searchResults={searchResults}
+        onSelectProduct={setSelectedProduct}
+        onAddToCart={handleAddToCart}
+        onSearchSubmit={() => scrollToSection('shop-section')}
         onCartClick={() => setIsCartOpen(true)}
         cartCount={cart.reduce((sum, item) => sum + item.quantity, 0)}
         onLogoClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
@@ -769,6 +820,21 @@ export default function App() {
               ))}
             </div>
           </div>
+
+          {searchTerm.trim() && (
+            <div className="catalog-search-banner">
+              <span>
+                Showing <strong>{filteredProducts.length}</strong> result{filteredProducts.length === 1 ? '' : 's'} for &ldquo;{searchTerm.trim()}&rdquo;
+              </span>
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                className="catalog-search-clear-btn"
+              >
+                Clear Search
+              </button>
+            </div>
+          )}
 
           {/* Grid display */}
           {filteredProducts.length === 0 ? (
